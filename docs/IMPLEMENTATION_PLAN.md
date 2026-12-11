@@ -48,6 +48,8 @@
 - Implement deterministic cash-flow summaries and scenario simulations first.
 - Add forecast methods only with evaluation criteria, representative data, uncertainty reporting, and reproducibility.
 - Treat analytics service as read-only; it cannot write financial records.
+- Before creating a separate runtime, verify that a real analytics capability warrants the operational boundary in [ADR-0003](architecture/ADR-0003-python-analytics-boundary.md); do not introduce Python solely to satisfy the stack.
+- If no such capability exists, seek owner review of ADR-0003 before changing its accepted direction.
 
 **Exit gate:** contract tests, authorization boundary tests, deterministic calculation tests, and reproducible analytics output.
 
@@ -56,7 +58,7 @@
 - Add constrained natural-language interface over approved analytics operations.
 - Keep the LLM away from direct database access and arbitrary tool/URL execution.
 - Add prompt-injection tests, output validation, provider timeouts, cost/rate limits, privacy filters, and an evaluation set.
-- Clearly label generated explanations and link them to the deterministic result and assumptions.
+- Clearly label generated explanations and link them to the deterministic result and assumptions; distinguish facts, assumptions, and estimates.
 
 **Exit gate:** assistant cannot trigger financial writes, leak another user's data, or invent unsupported numeric results in the evaluation suite.
 

@@ -103,7 +103,7 @@ For a transfer between accounts, source debit and destination credit commit atom
 
 ## 8. Analytics and AI data contract
 
-Java supplies only authorized, minimized, versioned input. Python returns a typed result with request ID, calculation/model version, input period, currency, assumptions, generated timestamp, and warnings/limitations. AI receives only the question and approved result/context needed to explain it. It cannot issue arbitrary SQL, call arbitrary URLs, or execute financial writes.
+Java supplies only authorized, minimized, versioned input. Python returns a typed result with request ID, calculation/model version, input period, currency, assumptions, generated timestamp, and warnings/limitations. AI receives only the question and approved result/context needed to explain it. It cannot issue arbitrary SQL, call arbitrary URLs, or execute financial writes. AI explanations must distinguish retrieved facts from assumptions and estimates; numeric claims must be grounded in the supplied calculation result.
 
 ## 9. Candidate database constraints
 
