@@ -1,141 +1,169 @@
 # Product Requirements Document
 
-**Version:** 0.1  
-**Status:** Draft for review  
-**Product:** Nexo Finance Platform (provisional)
+**Version:** 0.3  
+**Status:** Product direction approved; detailed requirements under refinement  
+**Product:** NexoFinanti — Personal Finance Intelligence & Protection Platform
 
-## 1. Context and problem
+## 1. Product vision
 
-People coordinating a shared financial goal need a common record of the goal, its members, recorded contributions, progress, and corrections. The MVP provides planning and record keeping only; it does not process or verify payments.
+NexoFinanti helps an individual understand their financial position, plan within their means, anticipate cash-flow pressure, and protect access to sensitive financial data.
 
-This project must demonstrate backend engineering fundamentals: domain modeling, relational integrity, transactional correctness, authorization, idempotency, automated testing, and evidence-based performance work.
+Its differentiator combines:
 
-## 2. Goals
+1. **Explainable financial intelligence:** forecasts and what-if scenarios with visible assumptions, dates, source period, and uncertainty.
+2. **Security-centered experience:** strong authentication, session/device transparency, step-up verification for risky actions, and actionable security alerts.
+3. **Low-friction operations:** safe statement import, assisted categorization, recurring-pattern detection, and natural-language exploration.
 
-1. Users can create groups and shared goals.
-2. Authorized members can record contributions against goals.
-3. Goal progress is derived from valid ledger entries.
-4. Confirmed entries remain immutable; corrections are explicit.
-5. Group and object-level authorization is enforced server-side.
-6. Retried writes do not create duplicate entries.
-7. Critical behavior is covered by automated tests, including concurrency tests.
+The product provides information and planning tools. It does not execute or verify payments, hold money, or provide regulated investment, credit, tax, or legal advice.
 
-## 3. Non-goals
+## 2. Target user and problem
 
-- Holding, transferring, receiving, or custody of money.
-- Bank connectivity, Open Banking, payment initiation, or card processing.
-- Investment, credit, tax, or regulated financial advice.
-- Full personal budgeting or expense management.
-- Microservices, Kafka, Redis, Kubernetes, or AI-driven financial decisions without a justified later need.
+**Primary user:** an individual who wants one understandable view of income, expenses, cash flow, commitments, savings goals, and future scenarios while retaining control of their financial data.
 
-## 4. Working personas
+**Hypotheses to validate:** fragmented financial information; difficulty anticipating cash-flow pressure; manual categorization burden; poor visibility into account access; and generic AI answers that are not grounded in financial facts. These are assumptions, not validated market findings. Interviews and usability tests are required.
 
-- **Group creator:** creates a group, manages membership, and defines goals.
-- **Group member:** views authorized group information and records permitted contributions.
-- **Maintainer:** operates the service and reviews audit events.
+## 3. Product goals
 
-These personas are assumptions requiring user validation.
+- Maintain a coherent personal financial record.
+- Calculate balances and cash-flow summaries from persisted entries.
+- Support budgets and savings goals without duplicating transaction facts.
+- Provide deterministic, reproducible scenario calculations.
+- Protect account access with strong authentication and session controls.
+- Explain security-relevant activity without exposing sensitive data.
+- Offer read-only AI assistance grounded in authorized, computed results.
+- Demonstrate quality through tests, operational telemetry, threat modeling, and repeatable performance experiments.
 
-## 5. Core journeys
+## 4. MVP non-goals
 
-1. An authenticated user creates a group and becomes its owner.
-2. The owner adds members through a controlled flow.
-3. An authorized member creates a goal with name, target amount, EUR currency, and optional target date.
-4. An authorized member records a contribution.
-5. The system derives progress from ledger entries.
-6. A mistake is corrected by a compensating entry; the original remains visible.
+- Payment initiation, transfers of real money, custody, card issuing, or payment verification.
+- Open Banking / PSD2 account aggregation.
+- Investment execution, asset allocation recommendations, lending, credit scoring, tax filing, or regulated advice.
+- Shared household/group workspaces or native mobile applications.
+- Autonomous AI agents that create, alter, or approve financial transactions.
+- Guarantees that accounts cannot be compromised or claims of predictive fraud prevention without validated evidence.
+- Premature microservice proliferation, Kafka, Redis, Kubernetes, or multi-region deployment without evidence.
+
+## 5. Primary user journeys
+
+1. Register and establish a strong authentication method.
+2. Create a financial account with opening balance and currency.
+3. Record income, expense, or transfer entries.
+4. Review balances and cash-flow summaries derived from those entries.
+5. Import a statement, review parsing and duplicate candidates, and explicitly confirm it.
+6. Create a budget or savings goal.
+7. Run a scenario, change assumptions, and compare projections.
+8. Review active sessions/devices and revoke an unrecognized session.
+9. Ask the assistant a question grounded in an authorized analytics result with period and assumptions.
 
 ## 6. Functional requirements
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-01 | Create a group; creator becomes owner. | Must |
-| FR-02 | Owner can add a member. | Must |
-| FR-03 | Members can view authorized group data. | Must |
-| FR-04 | Authorized member can create a goal. | Must |
-| FR-05 | Authorized member can record a positive contribution. | Must |
-| FR-06 | Progress is derived; clients cannot set balances. | Must |
-| FR-07 | Confirmed ledger entries cannot be edited or deleted. | Must |
-| FR-08 | Authorized correction creates a compensating entry with a reason. | Must |
-| FR-09 | Write operations support idempotency keys. | Must |
-| FR-10 | Security-relevant actions generate audit events. | Must |
-| FR-11 | Authorized ledger history is paginated. | Should |
-| FR-12 | Goal completion is derived from progress and target. | Should |
+| FR-01 | Register and authenticate a user using a secure identity flow. | Must |
+| FR-02 | Support passkeys where platform and identity infrastructure allow, with secure recovery. | Must |
+| FR-03 | Create and manage personal financial accounts with explicit currency and opening balance. | Must |
+| FR-04 | Record income, expenses, and transfers with validated amounts, dates, and categories. | Must |
+| FR-05 | Derive balances and cash flow from persisted entries; clients cannot set authoritative balances. | Must |
+| FR-06 | Preserve financial history; corrections are explicit, attributable operations. | Must |
+| FR-07 | Enforce user ownership and object-level authorization on every financial resource. | Must |
+| FR-08 | Support idempotent writes and safe retry semantics. | Must |
+| FR-09 | Audit security-sensitive and financial state changes. | Must |
+| FR-10 | Provide paginated and date-filtered transaction history. | Must |
+| FR-11 | Import CSV statements through preview, validation, duplicate detection, and explicit confirmation. | Should |
+| FR-12 | Provide budgets and savings goals that reference transactions without duplicating them. | Should |
+| FR-13 | Provide deterministic cash-flow scenarios and evaluated forecasts. | Should |
+| FR-14 | Display active sessions/devices and allow revocation. | Should |
+| FR-15 | Provide configurable security notifications for relevant access events. | Should |
+| FR-16 | Offer read-only AI questions over approved analytics tools and authorized user scope. | Could |
+| FR-17 | Detect recurring transaction candidates and unusual spending patterns with explainable signals. | Could |
 
-## 7. Business rules
+Priorities describe a proposed delivery sequence, not implemented functionality.
 
-- Use Java `BigDecimal` and PostgreSQL `NUMERIC`; never use binary floating point for money.
-- Every amount has an explicit currency. MVP supports EUR only.
-- Goal target and contribution magnitude must be positive.
-- A goal belongs to exactly one group.
-- Every ledger entry has an authenticated actor.
-- Access to a group, goal, or entry requires server-verified authorization.
-- Confirmed entries are immutable; corrections use compensating entries.
-- Progress is derived from eligible ledger entries, not independently mutable.
-- A contribution record is not proof of a real-world payment.
-- Membership removal must not erase historical attribution.
-- State changes and their audit records commit atomically.
+## 7. Domain and financial rules
 
-## 8. Non-functional requirements
+- Store money as PostgreSQL NUMERIC and Java BigDecimal; never use binary floating-point for money.
+- Currency is explicit at account and transaction boundaries. Do not silently aggregate different currencies.
+- MVP begins with EUR. Multi-currency conversion is deferred until exchange-rate source, timestamp, precision, and valuation semantics are defined.
+- A transaction is an immutable financial fact after posting. Corrections use explicit reversal/adjustment records with actor, reason, and reference.
+- Transfers connect two accounts and must be represented atomically; they must not inflate income or expenses.
+- Account balance is derived from opening balance plus eligible transaction effects, or from a proven equivalent projection reconcilable to the ledger.
+- Budgets and goals are planning constructs, not duplicate transaction records.
+- Import preview must not mutate authoritative records. Confirmation is explicit and idempotent.
+- Duplicate detection is advisory until confirmed; false positives must not silently discard legitimate transactions.
+- Every query is scoped to the authenticated user. Resource identifiers are never authorization credentials.
+- Time zones and date-only versus timestamp semantics must be explicit.
+
+## 8. Security and privacy requirements
+
+- Prefer passkeys/WebAuthn and phishing-resistant authentication; define MFA and secure recovery where required.
+- Use controlled session lifetime, refresh/session rotation, and CSRF protection where cookie-based sessions are used.
+- Provide session/device inventory and revocation where the identity architecture supports reliable revocation; device fingerprinting is never sole proof of identity.
+- Enforce deny-by-default authorization and ownership checks server-side for every object and operation.
+- Apply rate limits and abuse controls to authentication, recovery, imports, and expensive analytics endpoints.
+- Protect secrets through managed configuration; never put tokens or credentials in source control.
+- Encrypt data in transit and use platform-managed encryption at rest; document key ownership and rotation.
+- Minimize financial data in logs, traces, analytics requests, and LLM prompts. Use allowlisted metadata.
+- Require explicit user action before importing or applying parsed records.
+- AI tools are read-only, scoped, rate-limited, and constrained to approved operations. Treat user-provided text and imported files as untrusted input.
+- Record security-relevant events while avoiding unnecessary sensitive payloads.
+- A formal threat model and privacy review are release prerequisites, not completed controls.
+
+## 9. Analytics and AI boundaries
+
+- Java/PostgreSQL remain authoritative for financial records and business invariants.
+- Python computes deterministic analytics from explicitly authorized, versioned data contracts.
+- Every forecast includes horizon, assumptions, input period, model/version, and uncertainty or limitations.
+- Forecasts are not guarantees and must not be presented as investment returns.
+- AI may translate user questions into a constrained set of approved analytics operations and explain returned results.
+- AI must not generate authoritative balances, execute financial writes, infer missing facts, or make regulated recommendations.
+- Validate authorization in Java before data is supplied to Python/AI. Service-to-service authentication is mandatory.
+- Do not send raw transaction descriptions or unnecessary personal data to an LLM provider.
+
+## 10. Quality attributes
 
 ### Correctness
-- Transactional writes persist all required domain and audit data atomically.
-- Concurrent writes cannot lose accepted entries.
-- Idempotent retries cannot create duplicates.
+- Financial writes and corresponding audit/idempotency records are atomic.
+- Concurrent writes cannot lose or duplicate accepted transactions.
+- Transfer debit and credit post atomically.
+- Calculations have deterministic tests and defined rounding rules.
 
 ### Security
-- Authentication for protected operations.
-- Deny-by-default, least privilege, and object-level authorization.
-- Validate at API and domain boundaries.
-- Secrets are externalized and never committed.
-- Logs must not contain secrets or unnecessary personal data.
+- Authentication, object authorization, session lifecycle, import handling, and AI boundaries have negative tests.
+- Threat model covers account takeover, IDOR/BOLA, credential abuse, malicious imports, prompt injection, data leakage, and service compromise.
+- Dependency, secret, static-analysis, and container checks run in CI.
 
-### Reliability
-- Versioned, reproducible database migrations.
-- Explicit health/readiness behavior.
-- Stable client errors without stack traces or sensitive internals.
+### Reliability and operability
+- Migrations are repeatable from an empty database.
+- Health/readiness and graceful shutdown are defined.
+- Services expose structured, privacy-safe logs, metrics, and traces.
+- Background work is retry-safe, bounded, and observable.
 
-### Performance
-No throughput or latency claim is made in v0.1. Establish targets only after a working vertical slice and reproducible test environment exist. Optimize based on profiling, query plans, and repeatable load tests.
+### Performance and scalability
+- No throughput or latency claim is made before a reproducible baseline exists.
+- Establish service-level targets after the first working vertical slice.
+- Measure API latency percentiles, throughput, error rate, JVM CPU/heap/GC, DB query plans, pool saturation, and Python task latency.
+- Horizontal scaling must be tested with shared state externalized and safe concurrency semantics.
 
-## 9. Acceptance criteria
+## 11. Acceptance criteria for the first usable slice
 
-### Groups and authorization
-- Creating a group makes the creator its owner.
-- A non-member cannot access protected group resources.
-- A member without management permission cannot add members.
+- A user can authenticate and create an account with an opening balance.
+- The user can record an income or expense and retrieve it from a paginated history.
+- Balance is derived from opening balance and posted transactions.
+- A user cannot read or modify another user's account or transaction, including by changing identifiers.
+- Invalid amounts, currencies, dates, and account references fail without partial writes.
+- Retry of the same write request does not create a duplicate.
+- Database migrations create the schema from an empty database.
+- Unit and PostgreSQL integration tests verify persistence, constraints, authorization, and transaction behavior.
+- CI runs build, tests, formatting/static analysis, dependency checks, and secret scanning.
 
-### Goals
-- A valid positive EUR target can be saved by an authorized member.
-- Invalid amounts or unsupported currencies fail without partial persistence.
+## 12. Open decisions and validation
 
-### Ledger
-- A valid authorized contribution creates exactly one entry.
-- Same idempotency key and same request returns the original outcome.
-- Same key with a different payload is rejected as a conflict.
-- Confirmed entries cannot be updated or deleted.
-- A correction creates a new entry referencing the original; the original is unchanged.
+1. Is CSV import the first data-ingestion method, or should manual entry be the only first-slice input?
+2. Which account types are required initially: cash/current account/savings/credit card?
+3. Should credit-card liabilities be in the first domain slice or a later release?
+4. Which correction policy is required: full reversal only or partial adjustment?
+5. What reporting timezone and locale behavior should launch support?
+6. Which identity provider or self-managed identity approach meets passkey, recovery, and session requirements?
+7. Which forecast method is appropriate after representative user data and evaluation criteria exist?
 
-### Concurrency and audit
-- Concurrent accepted requests are each represented exactly once.
-- Derived progress equals the sum of eligible ledger effects.
-- A successful state change and its audit event commit atomically.
-- PostgreSQL integration tests verify transaction and concurrency behavior.
-
-## 10. MVP release gate
-
-- Clean database can be created entirely by migrations.
-- Authorization negative tests pass.
-- Ledger, correction, idempotency, and audit tests pass.
-- PostgreSQL integration tests cover concurrency.
-- CI runs formatting/static checks and tests.
-- Setup works from a clean checkout.
-
-## 11. Open product decisions
-
-1. Is the first use case family, friends, shared housing, or another group type?
-2. Can any member record a contribution, or only the contributor?
-3. Is a contribution planned or reported? Current assumption: reported planning record, not payment confirmation.
-4. Can a goal target change after ledger activity?
-5. What can removed members see in historical records?
-6. Can ownership be transferred?
+Resolve decisions that affect schema and security before implementation. Validate product hypotheses before expanding scope.

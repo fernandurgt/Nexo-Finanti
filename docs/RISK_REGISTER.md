@@ -1,21 +1,32 @@
 # Risk Register
 
-| ID | Risk | Impact | Mitigation |
+| ID | Risk | Impact | Mitigation / evidence required |
 |---|---|---|---|
-| R-01 | Product use case is not validated. | High | Interview representative users before expanding scope. |
-| R-02 | Product name may conflict with an existing brand/domain. | Medium | Keep Nexo Finance provisional; check before public use. |
-| R-03 | Users may mistake a record for proof of payment. | High | Explicitly label records; no payment is executed or verified. |
-| R-04 | Incorrect correction semantics corrupt progress. | High | Decide reversal rules and authorization before coding. |
-| R-05 | Concurrent writes create duplicates or inconsistent results. | High | Transactions, constraints, idempotency, PostgreSQL tests. |
-| R-06 | Broken object authorization exposes group data. | Critical | Deny-by-default and negative tests for every resource. |
-| R-07 | Secrets or personal data leak through logs/configuration. | High | Secret scanning, log allowlists, safe configuration. |
-| R-08 | Premature distributed architecture increases complexity. | Medium | Keep modular monolith until measurements justify change. |
-| R-09 | Performance claims exceed evidence. | Medium | Publish only reproducible benchmark results. |
-| R-10 | Scope expands before core correctness. | High | Enforce MVP non-goals and phase gates. |
+| R-01 | Personal-finance use case and differentiator are unvalidated. | High | Interview target users; test core journeys before broadening scope. |
+| R-02 | Financial balance, transfer, and correction semantics are ambiguous. | Critical | Freeze domain invariants and test them against PostgreSQL before expanding. |
+| R-03 | Broken object authorization exposes personal financial data. | Critical | Owner-scoped queries, deny-by-default policy, negative tests for every resource. |
+| R-04 | Account takeover through credential abuse or recovery flaws. | Critical | Passkeys/MFA, rate limits, secure recovery, session revocation, threat model. |
+| R-05 | Malicious or malformed statement import causes data corruption or resource exhaustion. | High | File limits, parser hardening, preview/confirmation, idempotency, safe storage and tests. |
+| R-06 | Duplicate imports or retries duplicate financial transactions. | High | File digest, row fingerprints, scoped idempotency, conflict review. |
+| R-07 | AI prompt injection or over-broad tool access leaks data or triggers unsafe actions. | Critical | Read-only allowlisted tools, server authorization, minimization, evaluation tests. |
+| R-08 | Python analytics drifts from Java financial semantics. | High | Shared contract examples, versioning, deterministic parity tests, Java as source of truth. |
+| R-09 | Forecasts are presented as guaranteed or misleading. | High | Assumptions, uncertainty, horizon, model version, evaluation, clear language. |
+| R-10 | Sensitive financial data appears in logs, traces, prompts, or test artifacts. | Critical | Data classification, allowlists, redaction tests, synthetic fixtures, retention policy. |
+| R-11 | Premature distributed architecture increases operational failure modes. | Medium | Extract services only for independent scaling, ownership, isolation, or reliability needs. |
+| R-12 | Performance statements exceed measured evidence. | Medium | Reproducible benchmarks and transparent environment/methodology. |
+| R-13 | Product scope becomes too broad for a credible MVP. | High | Phase gates; prioritize core records, security, and cash-flow utility. |
+| R-14 | Product name conflicts with an existing mark/domain. | Medium | Verify availability before public launch or commercial positioning. |
 
-## Technical debt at v0.1
-- No executable application or database schema is included.
-- Authentication and identity-provider decisions are open.
-- Ledger correction semantics are not fully resolved.
-- Idempotency retention/replay contract is open.
-- No threat model or performance baseline exists.
+## Current technical debt
+
+- Repository is documentation-only; no executable service, schema, CI, or deployment artifacts exist.
+- Identity provider and account recovery policy are not selected.
+- Credit-card and multi-currency semantics remain open.
+- Savings-goal allocation and transaction-correction policies need final decisions.
+- No formal threat model validation, privacy review, or external security assessment exists.
+- No representative dataset, forecast evaluation, or performance baseline exists.
+- No market validation or usability evidence exists.
+
+## Risk acceptance
+
+A risk is not closed because a control is described. Closure requires an implemented control plus test, operational evidence, or explicit documented acceptance by the product owner.

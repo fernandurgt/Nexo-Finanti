@@ -1,16 +1,25 @@
-# ADR-0002: Confirmed Ledger Entries Are Immutable
+# ADR-0002: Financial Record Correction Policy
 
-- Status: Domain principle accepted; correction mechanics partly open
+- Status: Accepted for initial implementation
 - Date: 2026-12-11
 
 ## Context
-Editing or deleting a confirmed contribution would erase the original record and weaken auditability.
+
+Silent edits or deletion of posted financial transactions undermine auditability and make derived balances difficult to explain.
 
 ## Decision
-Confirmed entries cannot be updated or deleted through normal application operations. Corrections are new compensating entries referencing the original and containing a reason.
+
+- A posted transaction cannot be silently edited or deleted through normal application operations.
+- The initial MVP supports full reversal only.
+- A reversal is a new linked record containing original transaction reference, actor, timestamp, and reason.
+- A transaction may be fully reversed at most once in the initial model.
+- Partial corrections, changing the original amount, and arbitrary correction chains are deferred.
+- Reversal and corresponding audit/idempotency records commit atomically.
 
 ## Consequences
-History and attribution are preserved. Read models must interpret corrections correctly. Partial reversals need additional invariants and are not yet approved.
 
-## Open decisions
-Define full versus partial reversal, correction authorization, and cumulative correction limits before implementation.
+History remains explainable and balance calculations can include the original and its reversal. Read models must clearly distinguish posted, reversed, and pending/import-preview records.
+
+## Validation required
+
+Database uniqueness and foreign-key constraints, ownership authorization, concurrent reversal tests, and balance reconciliation tests must verify the rule. This decision does not claim implementation.

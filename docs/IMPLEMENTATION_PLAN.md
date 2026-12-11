@@ -1,29 +1,88 @@
 # Implementation Plan
 
-## Phase 0 — Product and domain baseline
-Review the PRD and domain model. Resolve ledger semantics, correction policy, membership authorization, and idempotency behavior.
+**Baseline:** v0.3 — personal finance, intelligence, and protection  
+**Rule:** each phase must produce a running, testable increment and evidence. Do not implement future infrastructure as decoration.
 
-**Exit gate:** no unresolved ambiguity in money representation, corrections, membership permissions, or idempotency contract.
+## Phase 0 — Product and architecture baseline
 
-## Phase 1 — Backend foundation
-Create Java 21/Spring Boot application, PostgreSQL configuration, Flyway migrations, safe configuration, authentication baseline, group/membership vertical slice, unit and PostgreSQL integration tests.
+- Confirm the personal-finance domain and MVP boundary.
+- Resolve account, transaction, transfer, correction, and balance semantics.
+- Select identity/session strategy supporting passkeys, recovery, and revocation.
+- Complete an initial threat model and privacy data-flow review.
+- Define service contracts and ownership of financial truth.
 
-**Exit gate:** clean migrations and authorization tests pass from a clean checkout.
+**Exit gate:** approved domain invariants, threat model, API conventions, and schema decisions.
 
-## Phase 2 — Goals and ledger correctness
-Implement goals, contributions, immutable entries, compensating entries, idempotency, atomic audit, and concurrent-write tests.
+## Phase 1 — Java financial core
 
-**Exit gate:** ledger invariants, idempotency, audit atomicity, and concurrency tests pass.
+- Establish Java 21/Spring Boot build, modular package boundaries, PostgreSQL, and Flyway.
+- Implement account creation and opening balance.
+- Implement income/expense posting, pagination, and derived balance.
+- Enforce ownership authorization, idempotency, audit, and safe error handling.
+- Add unit tests, PostgreSQL Testcontainers integration tests, and architecture tests.
 
-## Phase 3 — Quality and delivery
-Add CI, formatting/static checks, dependency and secret scanning, container build, structured logs, metrics, health/readiness, and reproducible setup docs.
+**Exit gate:** clean-checkout build and migrations; negative object-authorization tests; transactional/idempotency tests; no cross-user access.
 
-**Exit gate:** clean setup and CI are reproducible.
+## Phase 2 — Security foundation
 
-## Phase 4 — Performance and reliability
-Measure p50/p95/p99 latency, throughput, error rate, CPU/memory, connection-pool saturation, and query plans. Profile JVM/database before optimizing. Document environment, workload, methodology, and limitations.
+- Integrate the selected identity provider or a security-reviewed identity implementation.
+- Support passkeys/WebAuthn where feasible, MFA/recovery policy, session inventory and revocation.
+- Add rate limiting, abuse controls, security events, safe notifications, secret handling, and privacy-safe logs.
+- Test account recovery, session revocation, credential abuse, and access-control boundaries.
 
-**Exit gate:** repeatable benchmark report with bottleneck analysis.
+**Exit gate:** threat-model mitigations mapped to tests or operational controls; no unsupported anti-invasion claims.
 
-## Later, only when justified
-Outbox, Kafka, Redis, cloud deployment, orchestration, React client, and Python analytics. Do not add technologies merely to decorate the stack.
+## Phase 3 — Financial workflows
+
+- Add transfers with atomic paired postings.
+- Add categories, budgets, and savings goals after their semantics are settled.
+- Add correction/reversal behavior and account reconciliation tests.
+- Add statement import preview, parsing validation, duplicate candidates, explicit confirmation, and idempotent processing.
+
+**Exit gate:** financial invariants and import replay/duplicate tests pass against PostgreSQL.
+
+## Phase 4 — Python analytics service
+
+- Create a separately deployable FastAPI service with typed, versioned request/response contracts.
+- Authenticate Java-to-Python calls and bind requests to authorized user scope.
+- Implement deterministic cash-flow summaries and scenario simulations first.
+- Add forecast methods only with evaluation criteria, representative data, uncertainty reporting, and reproducibility.
+- Treat analytics service as read-only; it cannot write financial records.
+
+**Exit gate:** contract tests, authorization boundary tests, deterministic calculation tests, and reproducible analytics output.
+
+## Phase 5 — AI assistant
+
+- Add constrained natural-language interface over approved analytics operations.
+- Keep the LLM away from direct database access and arbitrary tool/URL execution.
+- Add prompt-injection tests, output validation, provider timeouts, cost/rate limits, privacy filters, and an evaluation set.
+- Clearly label generated explanations and link them to the deterministic result and assumptions.
+
+**Exit gate:** assistant cannot trigger financial writes, leak another user's data, or invent unsupported numeric results in the evaluation suite.
+
+## Phase 6 — Frontend and product experience
+
+- Build the React/TypeScript dashboard around real APIs and explicit loading/empty/error states.
+- Add account, transaction, budget, goal, forecast, and Security Center views incrementally.
+- Apply accessibility, responsive layouts, localization, and privacy-conscious display defaults.
+
+**Exit gate:** end-to-end flows work with real backend data; usability review covers critical journeys.
+
+## Phase 7 — Quality, performance, and distributed evolution
+
+- CI: build, unit/integration tests, formatting, static analysis, dependency audit, secret scanning, container checks.
+- Observability: correlated structured logs, metrics, traces, health/readiness, and redaction.
+- Benchmark API/database/Python paths with documented environment and workload.
+- Profile JVM, SQL plans, connection pools, memory/GC, Python task execution, and network overhead.
+- Add transactional outbox when reliable asynchronous publication is required.
+- Introduce Kafka only when event volume, consumer independence, replay, or integration needs justify broker operations.
+- Introduce Redis only for a measured cache, rate-limit, or coordination need with explicit invalidation and failure semantics.
+- Validate horizontal scaling with multiple application instances and shared durable state before considering orchestration.
+
+**Exit gate:** repeatable reports show measured baseline, bottlenecks, changes, and limitations.
+
+## Portfolio evidence
+
+Each important capability should leave an inspectable artifact: ADR, threat model, architecture tests, API contract, CI report, integration test, load-test script/report, dashboard, or incident/failure exercise.
+
+Never claim production-scale capacity, penetration-test completion, or security effectiveness without evidence.
