@@ -114,7 +114,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 - Python computes deterministic analytics from explicitly authorized, versioned data contracts.
 - Every forecast includes horizon, assumptions, input period, model/version, and uncertainty or limitations.
 - Forecasts are not guarantees and must not be presented as investment returns.
-- AI may translate user questions into a constrained set of approved analytics operations and explain returned results.
+- AI may translate user questions into a constrained set of approved analytics operations and explain returned results. Explanations must distinguish retrieved facts from assumptions and estimates.
 - AI must not generate authoritative balances, execute financial writes, infer missing facts, or make regulated recommendations.
 - Validate authorization in Java before data is supplied to Python/AI. Service-to-service authentication is mandatory.
 - Do not send raw transaction descriptions or unnecessary personal data to an LLM provider.

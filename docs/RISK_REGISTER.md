@@ -16,6 +16,7 @@
 | R-12 | Performance statements exceed measured evidence. | Medium | Reproducible benchmarks and transparent environment/methodology. |
 | R-13 | Product scope becomes too broad for a credible MVP. | High | Phase gates; prioritize core records, security, and cash-flow utility. |
 | R-14 | Product name conflicts with an existing mark/domain. | Medium | Verify availability before public launch or commercial positioning. |
+| R-15 | Manually entered or imported records are mistaken for bank-verified facts. | High | Label provenance in entry, import, and dashboard flows; do not imply bank verification in the MVP. |
 
 ## Current technical debt
 
