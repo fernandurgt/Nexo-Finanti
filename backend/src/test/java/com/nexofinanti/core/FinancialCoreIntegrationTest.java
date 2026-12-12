@@ -1,0 +1,543 @@
+package com.nexofinanti.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nexofinanti.core.account.application.AccountService;
+import com.nexofinanti.core.account.domain.CurrencyCode;
+import com.nexofinanti.core.identity.ActorId;
+import com.nexofinanti.core.shared.api.ConflictException;
+import com.nexofinanti.core.transaction.application.CategoryService;
+import com.nexofinanti.core.transaction.application.TransactionService;
+import com.nexofinanti.core.transaction.domain.TransactionType;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@AutoConfigureMockMvc
+class FinancialCoreIntegrationTest {
+  @Container
+  static final PostgreSQLContainer<?> POSTGRES =
+      new PostgreSQLContainer<>("postgres:17-alpine")
+          .withDatabaseName("nexofinanti")
+          .withUsername("nexofinanti_test")
+          .withPassword("test-only-password");
+
+  @DynamicPropertySource
+  static void databaseProperties(DynamicPropertyRegistry properties) {
+    properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+    properties.add("spring.datasource.username", POSTGRES::getUsername);
+    properties.add("spring.datasource.password", POSTGRES::getPassword);
+  }
+
+  @Autowired AccountService accounts;
+  @Autowired CategoryService categories;
+  @Autowired TransactionService transactions;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired MockMvc mvc;
+
+  @Test
+  void migrationCreatesFinancialSchemaAndConstraints() {
+    Integer version =
+        jdbc.queryForObject(
+            "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
+            Integer.class);
+    assertThat(version).isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT trigger_name) FROM information_schema.triggers WHERE trigger_name = 'financial_transactions_immutable'",
+                Integer.class))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void databaseRejectsNonFiniteOpeningBalancesAndTransactionAmounts() {
+    String owner = "finite-value-user-" + UUID.randomUUID();
+    for (String value : new String[] {"Infinity", "-Infinity", "NaN"}) {
+      assertThatThrownBy(
+              () ->
+                  jdbc.update(
+                      """
+                    INSERT INTO financial_accounts (id, owner_id, name, account_type, currency, opening_balance, created_at)
+                    VALUES (?, ?, 'Invalid', 'CURRENT', 'EUR', ?::numeric, now())
+                    """,
+                      UUID.randomUUID(),
+                      owner,
+                      value))
+          .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    UUID accountId =
+        accounts
+            .create(
+                new ActorId(owner),
+                UUID.randomUUID().toString(),
+                "Finite",
+                "CURRENT",
+                CurrencyCode.EUR,
+                BigDecimal.ZERO)
+            .id();
+    for (String value : new String[] {"Infinity", "NaN"}) {
+      assertThatThrownBy(
+              () ->
+                  jdbc.update(
+                      """
+                    INSERT INTO financial_transactions
+                        (id, owner_id, account_id, transaction_type, amount, currency, occurred_on, description, created_at)
+                    VALUES (?, ?, ?, 'INCOME', ?::numeric, 'EUR', current_date, 'Invalid amount', now())
+                    """,
+                      UUID.randomUUID(),
+                      owner,
+                      accountId,
+                      value))
+          .isInstanceOf(DataIntegrityViolationException.class);
+    }
+  }
+
+  @Test
+  void balanceIsDerivedAndWritesAreIdempotentAndAudited() {
+    ActorId owner = new ActorId("integration-user-" + UUID.randomUUID());
+    var incomeCategory =
+        categories.create(owner, UUID.randomUUID().toString(), "Salary", TransactionType.INCOME);
+    var expenseCategory =
+        categories.create(owner, UUID.randomUUID().toString(), "Food", TransactionType.EXPENSE);
+    var account =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Daily",
+            "CURRENT",
+            CurrencyCode.EUR,
+            new BigDecimal("100.00"));
+
+    var first =
+        transactions.record(
+            owner,
+            account.id(),
+            "income-key-" + UUID.randomUUID(),
+            TransactionType.INCOME,
+            new BigDecimal("25.50"),
+            LocalDate.of(2026, 12, 1),
+            "Salary",
+            incomeCategory.id());
+    var expenseKey = "expense-key-" + UUID.randomUUID();
+    var expense =
+        transactions.record(
+            owner,
+            account.id(),
+            expenseKey,
+            TransactionType.EXPENSE,
+            new BigDecimal("7.25"),
+            LocalDate.of(2026, 12, 2),
+            "Groceries",
+            expenseCategory.id());
+    var replay =
+        transactions.record(
+            owner,
+            account.id(),
+            expenseKey,
+            TransactionType.EXPENSE,
+            new BigDecimal("7.25"),
+            LocalDate.of(2026, 12, 2),
+            "Groceries",
+            expenseCategory.id());
+
+    assertThat(replay.id()).isEqualTo(expense.id());
+    assertThat(transactions.balance(owner, account.id())).isEqualByComparingTo("118.25");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?",
+                Integer.class,
+                owner.value()))
+        .isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_events WHERE owner_id = ? AND action = 'TRANSACTION_POSTED'",
+                Integer.class,
+                owner.value()))
+        .isEqualTo(2);
+    assertThat(first.id()).isNotEqualTo(expense.id());
+  }
+
+  @Test
+  void reusingAnIdempotencyKeyWithDifferentRequestConflictsWithoutPartialWrite() {
+    ActorId owner = new ActorId("idempotency-user-" + UUID.randomUUID());
+    var account =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Daily",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    String key = "reused-key-" + UUID.randomUUID();
+    transactions.record(
+        owner,
+        account.id(),
+        key,
+        TransactionType.EXPENSE,
+        new BigDecimal("5.00"),
+        LocalDate.of(2026, 12, 1),
+        "First request",
+        null);
+
+    assertThatThrownBy(
+            () ->
+                transactions.record(
+                    owner,
+                    account.id(),
+                    key,
+                    TransactionType.EXPENSE,
+                    new BigDecimal("6.00"),
+                    LocalDate.of(2026, 12, 1),
+                    "Different request",
+                    null))
+        .isInstanceOf(ConflictException.class);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?",
+                Integer.class,
+                owner.value()))
+        .isEqualTo(1);
+    assertThat(transactions.balance(owner, account.id())).isEqualByComparingTo("-5.00");
+  }
+
+  @Test
+  void transactionAndIdempotencyClaimRollBackWhenAuditWriteFails() {
+    String ownerValue = "atomicity-user-" + UUID.randomUUID();
+    ActorId owner = new ActorId(ownerValue);
+    var account =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Atomicity",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    String key = "audit-failure-" + UUID.randomUUID();
+    String constraint = "reject_test_transaction_audit";
+    jdbc.execute(
+        "ALTER TABLE audit_events ADD CONSTRAINT "
+            + constraint
+            + " CHECK (action <> 'TRANSACTION_POSTED' OR owner_id <> '"
+            + ownerValue
+            + "')");
+    try {
+      assertThatThrownBy(
+              () ->
+                  transactions.record(
+                      owner,
+                      account.id(),
+                      key,
+                      TransactionType.INCOME,
+                      new BigDecimal("12.34"),
+                      LocalDate.of(2026, 12, 1),
+                      "Atomicity check",
+                      null))
+          .isInstanceOf(DataAccessException.class);
+
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?",
+                  Integer.class,
+                  ownerValue))
+          .isZero();
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ? AND operation_scope = 'transaction.create' AND idempotency_key = ?",
+                  Integer.class,
+                  ownerValue,
+                  key))
+          .isZero();
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT COUNT(*) FROM audit_events WHERE owner_id = ? AND action = 'TRANSACTION_POSTED'",
+                  Integer.class,
+                  ownerValue))
+          .isZero();
+      assertThat(transactions.balance(owner, account.id())).isEqualByComparingTo(BigDecimal.ZERO);
+    } finally {
+      jdbc.execute("ALTER TABLE audit_events DROP CONSTRAINT " + constraint);
+    }
+  }
+
+  @Test
+  void postedFinancialTransactionCannotBeUpdatedOrDeleted() {
+    ActorId owner = new ActorId("immutable-user-" + UUID.randomUUID());
+    var account =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Immutable",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    var posted =
+        transactions.record(
+            owner,
+            account.id(),
+            UUID.randomUUID().toString(),
+            TransactionType.EXPENSE,
+            new BigDecimal("19.95"),
+            LocalDate.of(2026, 12, 10),
+            "Original expense",
+            null);
+    var original =
+        jdbc.queryForMap(
+            "SELECT transaction_type, amount, description FROM financial_transactions WHERE id = ?",
+            posted.id());
+
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "UPDATE financial_transactions SET description = 'Changed' WHERE id = ?",
+                    posted.id()))
+        .isInstanceOf(DataAccessException.class);
+    assertThatThrownBy(
+            () -> jdbc.update("DELETE FROM financial_transactions WHERE id = ?", posted.id()))
+        .isInstanceOf(DataAccessException.class);
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE id = ?",
+                Integer.class,
+                posted.id()))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT transaction_type, amount, description FROM financial_transactions WHERE id = ?",
+                posted.id()))
+        .containsAllEntriesOf(original);
+  }
+
+  @Test
+  void ownerScopedQueriesConcealAnotherUsersAccount() {
+    ActorId ownerA = new ActorId("owner-a-" + UUID.randomUUID());
+    ActorId ownerB = new ActorId("owner-b-" + UUID.randomUUID());
+    var accountB =
+        accounts.create(
+            ownerB,
+            UUID.randomUUID().toString(),
+            "Private",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+
+    assertThatThrownBy(() -> accounts.get(ownerA, accountB.id()))
+        .isInstanceOf(com.nexofinanti.core.shared.api.ResourceNotFoundException.class);
+    assertThatThrownBy(() -> transactions.history(ownerA, accountB.id(), null, null, 0, 25))
+        .isInstanceOf(com.nexofinanti.core.shared.api.ResourceNotFoundException.class);
+  }
+
+  @Test
+  void historyHasStablePaginationAndInclusiveDateFilters() {
+    ActorId owner = new ActorId("history-user-" + UUID.randomUUID());
+    var account =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Daily",
+            "CASH",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    for (int day = 1; day <= 3; day++) {
+      transactions.record(
+          owner,
+          account.id(),
+          UUID.randomUUID().toString(),
+          TransactionType.INCOME,
+          BigDecimal.valueOf(day),
+          LocalDate.of(2026, 12, day),
+          "Entry " + day,
+          null);
+    }
+
+    var page =
+        transactions.history(
+            owner, account.id(), LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 3), 0, 1);
+    assertThat(page.total()).isEqualTo(2);
+    assertThat(page.items()).hasSize(1);
+    assertThat(page.items().getFirst().occurredOn()).isEqualTo(LocalDate.of(2026, 12, 3));
+  }
+
+  @Test
+  void httpApiRequiresAuthenticationAndDoesNotTrustClientUserIdHeader() throws Exception {
+    mvc.perform(get("/api/v1/accounts")).andExpect(status().isUnauthorized());
+
+    ActorId userB = new ActorId("http-user-b-" + UUID.randomUUID());
+    var accountB =
+        accounts.create(
+            userB,
+            UUID.randomUUID().toString(),
+            "Private",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    mvc.perform(
+            get("/api/v1/accounts/{id}", accountB.id())
+                .header("X-User-Id", userB.value())
+                .with(user("http-user-a-" + UUID.randomUUID())))
+        .andExpect(status().isNotFound());
+
+    mvc.perform(
+            post("/api/v1/accounts/{id}/transactions", accountB.id())
+                .header("X-User-Id", userB.value())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"type\":\"INCOME\",\"amount\":10,\"occurredOn\":\"2026-12-01\",\"description\":\"Unauthorized\"}")
+                .with(user("http-user-a-" + UUID.randomUUID())))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void httpCreateAccountAndTransactionReturnsDerivedBalance() throws Exception {
+    String owner = "http-financial-user-" + UUID.randomUUID();
+    String accountJson =
+        """
+                {"name":"Daily","type":"CURRENT","currency":"EUR","openingBalance":100.00}
+                """;
+    String accountBody =
+        mvc.perform(
+                post("/api/v1/accounts")
+                    .with(user(owner))
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(accountJson))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    Matcher idMatcher = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(accountBody);
+    assertThat(idMatcher.find()).isTrue();
+    UUID accountId = UUID.fromString(idMatcher.group(1));
+    String transactionJson =
+        """
+                {"type":"EXPENSE","amount":12.50,"occurredOn":"2026-12-01","description":"Groceries"}
+                """;
+    mvc.perform(
+            post("/api/v1/accounts/{id}/transactions", accountId)
+                .with(user(owner))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(transactionJson))
+        .andExpect(status().isCreated());
+    mvc.perform(get("/api/v1/accounts/{id}/balance", accountId).with(user(owner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.amount").value(87.5));
+  }
+
+  @Test
+  void idempotencyHeaderValidationRejectsInvalidKeysBeforeAnyWrites() throws Exception {
+    String owner = "idempotency-header-user-" + UUID.randomUUID();
+    var account =
+        accounts.create(
+            new ActorId(owner),
+            UUID.randomUUID().toString(),
+            "Header test",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    String transactionJson =
+        """
+                {"type":"INCOME","amount":10,"occurredOn":"2026-12-01","description":"Header test"}
+                """;
+    String[] paths = {
+      "/api/v1/accounts", "/api/v1/categories", "/api/v1/accounts/" + account.id() + "/transactions"
+    };
+    String[] bodies = {
+      "{\"name\":\"Header Account\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":0}",
+      "{\"name\":\"Header Category\",\"type\":\"INCOME\"}",
+      transactionJson
+    };
+    int[] before = writeCounts(owner);
+
+    for (int endpoint = 0; endpoint < paths.length; endpoint++) {
+      for (String invalidKey : new String[] {null, "", "   ", "x".repeat(129)}) {
+        var request =
+            post(paths[endpoint])
+                .with(user(owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(bodies[endpoint]);
+        if (invalidKey != null) {
+          request.header("Idempotency-Key", invalidKey);
+        }
+        mvc.perform(request).andExpect(status().isBadRequest());
+      }
+    }
+
+    assertThat(writeCounts(owner)).containsExactly(before);
+    mvc.perform(
+            post("/api/v1/categories")
+                .with(user(owner))
+                .header("Idempotency-Key", "k".repeat(128))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(bodies[1]))
+        .andExpect(status().isCreated());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_categories WHERE owner_id = ? AND name = 'Header Category'",
+                Integer.class,
+                owner))
+        .isEqualTo(1);
+  }
+
+  private int[] writeCounts(String owner) {
+    return new int[] {
+      jdbc.queryForObject(
+          "SELECT COUNT(*) FROM financial_accounts WHERE owner_id = ?", Integer.class, owner),
+      jdbc.queryForObject(
+          "SELECT COUNT(*) FROM financial_categories WHERE owner_id = ?", Integer.class, owner),
+      jdbc.queryForObject(
+          "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?", Integer.class, owner),
+      jdbc.queryForObject(
+          "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ?", Integer.class, owner),
+      jdbc.queryForObject(
+          "SELECT COUNT(*) FROM audit_events WHERE owner_id = ?", Integer.class, owner)
+    };
+  }
+
+  @Test
+  void accountTypeRequiresCodeSyntaxWithoutAssumingAnUnapprovedTypeList() throws Exception {
+    mvc.perform(
+            post("/api/v1/accounts")
+                .with(user("type-validation-user"))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"Invalid\",\"type\":\"current\",\"currency\":\"EUR\",\"openingBalance\":0}"))
+        .andExpect(status().isBadRequest());
+
+    mvc.perform(
+            post("/api/v1/accounts")
+                .with(user("type-validation-user"))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"Custom\",\"type\":\"CUSTOM_LEDGER\",\"currency\":\"EUR\",\"openingBalance\":0}"))
+        .andExpect(status().isCreated());
+  }
+}

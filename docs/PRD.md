@@ -161,7 +161,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 1. Is CSV import the first data-ingestion method, or should manual entry be the only first-slice input?
 2. Which account types are required initially: cash/current account/savings/credit card?
 3. Should credit-card liabilities be in the first domain slice or a later release?
-4. Which correction policy is required: full reversal only or partial adjustment?
+4. The initial MVP uses full reversal only, as accepted in ADR-0002. Partial adjustments remain deferred.
 5. What reporting timezone and locale behavior should launch support?
 6. Which identity provider or self-managed identity approach meets passkey, recovery, and session requirements?
 7. Which forecast method is appropriate after representative user data and evaluation criteria exist?

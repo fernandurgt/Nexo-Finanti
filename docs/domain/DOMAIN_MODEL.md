@@ -1,7 +1,7 @@
 # Domain Model
 
 **Version:** 0.3 — proposed personal-finance domain  
-**Status:** Initial review baseline; not implemented
+**Status:** Domain baseline; Phase 1 implements the initial account/category/transaction slice
 
 ## 1. Design principles
 
@@ -79,10 +79,11 @@ For a transfer between accounts, source debit and destination credit commit atom
 ## 5. Corrections
 
 - Posted transaction facts are never silently edited or deleted.
-- A correction creates a linked reversal/adjustment with actor, reason, timestamp, and audit event.
-- Initial implementation supports full reversal only unless a partial-adjustment invariant is explicitly designed and tested.
-- A transaction must not be reversed more than once unless a later correction chain is explicitly modeled.
-- Authorization verifies ownership of the original transaction and destination account.
+- The accepted initial MVP policy is full reversal only; partial adjustments remain deferred and no reversal endpoint is implemented.
+- A future reversal must reference the original, preserve the same owner/account/currency and exact amount, and create the opposite financial effect.
+- At most one full reversal is allowed per original. Reversals cannot be reversed and arbitrary correction chains are prohibited.
+- The reversal records actor, timestamp, and reason. Reversal, audit, and idempotency records commit atomically.
+- Authorization verifies ownership of the original transaction. Before writes are enabled, database enforcement and PostgreSQL concurrency tests must cover lineage, amount, uniqueness, authorization, balance reconciliation, and atomic rollback.
 
 ## 6. Authorization
 
@@ -122,6 +123,6 @@ Java supplies only authorized, minimized, versioned input. Python returns a type
 2. Cross-account transfer and currency policy.
 3. Savings-goal allocation/progress semantics.
 4. CSV formats, duplicate matching, and confirmation workflow.
-5. Partial versus full corrections.
+5. Partial adjustments remain deferred; the initial MVP's full-reversal-only policy is accepted in ADR-0002.
 6. Identity provider, passkey recovery, and session ownership.
 7. Forecast methodology, uncertainty representation, and evaluation dataset.

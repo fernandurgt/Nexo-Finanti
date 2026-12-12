@@ -1,0 +1,252 @@
+openapi: 3.1.0
+info:
+  title: NexoFinanti Financial Core API
+  version: 0.1.0
+  description: >-
+    Phase 1 account, category, and transaction API. Operations require an authenticated
+    actor supplied by the deployment's Spring Security integration. No client-supplied
+    user identifier grants ownership. An identity provider has not yet been selected.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/v1/accounts:
+    get:
+      summary: List the authenticated actor's accounts
+      responses:
+        "200":
+          description: Owner-scoped accounts with derived balances
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Account"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    post:
+      summary: Create an account with an opening balance
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateAccount"}
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Account"}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/accounts/{accountId}:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+    get:
+      summary: Get an owner-scoped account and derived balance
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Account"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/accounts/{accountId}/balance:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+    get:
+      summary: Calculate the account balance from its opening balance and posted transactions
+      responses:
+        "200":
+          description: Derived balance in the account currency
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Balance"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/accounts/{accountId}/transactions:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+    get:
+      summary: List owner-scoped transactions with deterministic pagination
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 25}
+      responses:
+        "200":
+          description: Page of transactions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TransactionPage"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      summary: Post an income or expense transaction
+      parameters:
+        - {$ref: "#/components/parameters/AccountId"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateTransaction"}
+      responses:
+        "201":
+          description: Posted transaction
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Transaction"}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/categories:
+    get:
+      summary: List the authenticated actor's categories
+      responses:
+        "200":
+          description: Owner-scoped categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Category"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    post:
+      summary: Create an income or expense category
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateCategory"}
+      responses:
+        "201":
+          description: Category created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Category"}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+components:
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Unauthorized:
+      description: Authentication is required
+    NotFound:
+      description: Resource not found in the authenticated actor's scope
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Conflict:
+      description: Idempotency or financial constraint conflict
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    InvalidRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+    CreateAccount:
+      type: object
+      required: [name, type, currency, openingBalance]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        type: {type: string, pattern: "^[A-Z][A-Z0-9_]{0,31}$"}
+        currency: {type: string, enum: [EUR]}
+        openingBalance: {type: number, format: decimal}
+    Account:
+      type: object
+      required: [id, name, type, currency, openingBalance, balance, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        type: {type: string}
+        currency: {type: string, enum: [EUR]}
+        openingBalance: {type: number, format: decimal}
+        balance: {type: number, format: decimal}
+        createdAt: {type: string, format: date-time}
+    Balance:
+      type: object
+      required: [currency, amount]
+      properties:
+        currency: {type: string, enum: [EUR]}
+        amount: {type: number, format: decimal}
+    CreateCategory:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [INCOME, EXPENSE]}
+    Category:
+      type: object
+      required: [id, name, type, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        type: {type: string, enum: [INCOME, EXPENSE]}
+        createdAt: {type: string, format: date-time}
+    CreateTransaction:
+      type: object
+      required: [type, amount, occurredOn, description]
+      properties:
+        type: {type: string, enum: [INCOME, EXPENSE]}
+        amount: {type: number, exclusiveMinimum: 0, format: decimal}
+        occurredOn: {type: string, format: date}
+        description: {type: string, minLength: 1, maxLength: 500}
+        categoryId: {type: string, format: uuid}
+    Transaction:
+      type: object
+      required: [id, accountId, type, amount, currency, occurredOn, description, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        accountId: {type: string, format: uuid}
+        type: {type: string, enum: [INCOME, EXPENSE, REVERSAL]}
+        amount: {type: number, format: decimal}
+        currency: {type: string, enum: [EUR]}
+        occurredOn: {type: string, format: date}
+        description: {type: string}
+        categoryId: {type: [string, "null"], format: uuid}
+        reversalOfId: {type: [string, "null"], format: uuid}
+        createdAt: {type: string, format: date-time}
+    TransactionPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Transaction"}
+        page: {type: integer}
+        size: {type: integer}
+        total: {type: integer, format: int64}

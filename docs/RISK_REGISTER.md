@@ -20,11 +20,12 @@
 
 ## Current technical debt
 
-- Repository is documentation-only; no executable service, schema, CI, or deployment artifacts exist.
+- Phase 1 includes an executable Java account/category/transaction API, Flyway PostgreSQL schema, CI verification, and local development configuration. The slice is not production-ready and does not cover the broader product scope.
 - Identity provider and account recovery policy are not selected.
 - Credit-card and multi-currency semantics remain open.
-- Savings-goal allocation and transaction-correction policies need final decisions.
-- No formal threat model validation, privacy review, or external security assessment exists.
+- Savings-goal allocation remains undecided. Full reversal only is accepted for the initial MVP; partial corrections remain deferred and no reversal endpoint is implemented.
+- Production identity integration and account recovery policy remain incomplete. No external security review has been completed.
+- Threat model validation and privacy review remain incomplete.
 - No representative dataset, forecast evaluation, or performance baseline exists.
 - No market validation or usability evidence exists.
 
