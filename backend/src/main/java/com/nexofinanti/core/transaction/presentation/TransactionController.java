@@ -1,5 +1,6 @@
 package com.nexofinanti.core.transaction.presentation;
 
+import com.nexofinanti.core.account.domain.Money;
 import com.nexofinanti.core.identity.CurrentActor;
 import com.nexofinanti.core.shared.api.IdempotencyKey;
 import com.nexofinanti.core.transaction.application.TransactionService;
@@ -40,7 +41,7 @@ public class TransactionController {
             accountId,
             key,
             request.type(),
-            request.amount(),
+            Money.parseDecimal(request.amount()),
             request.occurredOn(),
             request.description(),
             request.categoryId());

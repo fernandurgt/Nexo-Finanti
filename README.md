@@ -20,7 +20,7 @@ The repository does not yet include a production identity provider adapter. Ever
 
 Audit-event triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations, but they do not make audit storage tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
 
-EUR amount scale/rounding and the final supported account-type set require product decisions. Until those decisions are made, the API preserves exact `BigDecimal`/PostgreSQL `NUMERIC` values and accepts syntactically valid account type codes; credit-card liability semantics are not implemented. Do not use this state for production financial data.
+EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two fractional digits. REST money values are decimal strings, normalized to two digits without rounding; values with non-zero precision beyond two digits and numeric JSON tokens are rejected. The final supported account-type set still requires a product decision; credit-card liability semantics are not implemented. Do not use this state for production financial data.
 
 ## Requirements
 

@@ -185,7 +185,11 @@ components:
         name: {type: string, minLength: 1, maxLength: 120}
         type: {type: string, pattern: "^[A-Z][A-Z0-9_]{0,31}$"}
         currency: {type: string, enum: [EUR]}
-        openingBalance: {type: number, format: decimal}
+        openingBalance:
+          type: string
+          pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'
+          description: EUR decimal string without exponent notation; values are normalized to two fractional digits without rounding.
+          examples: ["100.00", "10", "-10.25"]
     Account:
       type: object
       required: [id, name, type, currency, openingBalance, balance, createdAt]
@@ -194,15 +198,27 @@ components:
         name: {type: string}
         type: {type: string}
         currency: {type: string, enum: [EUR]}
-        openingBalance: {type: number, format: decimal}
-        balance: {type: number, format: decimal}
+        openingBalance:
+          type: string
+          pattern: '^-?[0-9]+\.[0-9]{2}$'
+          description: Canonical EUR decimal string with exactly two fractional digits.
+          examples: ["100.00", "-10.25"]
+        balance:
+          type: string
+          pattern: '^-?[0-9]+\.[0-9]{2}$'
+          description: Canonical derived EUR decimal string with exactly two fractional digits.
+          examples: ["87.50", "-10.25"]
         createdAt: {type: string, format: date-time}
     Balance:
       type: object
       required: [currency, amount]
       properties:
         currency: {type: string, enum: [EUR]}
-        amount: {type: number, format: decimal}
+        amount:
+          type: string
+          pattern: '^-?[0-9]+\.[0-9]{2}$'
+          description: Canonical EUR decimal string with exactly two fractional digits.
+          examples: ["87.50"]
     CreateCategory:
       type: object
       required: [name, type]
@@ -222,7 +238,11 @@ components:
       required: [type, amount, occurredOn, description]
       properties:
         type: {type: string, enum: [INCOME, EXPENSE]}
-        amount: {type: number, exclusiveMinimum: 0, format: decimal}
+        amount:
+          type: string
+          pattern: '^(?:[0-9]*[1-9][0-9]*(?:\.[0-9]{1,2})?|0*\.(?:[0-9]?[1-9]|[1-9][0-9]?))$'
+          description: Positive EUR decimal string without exponent notation and with at most two fractional digits; non-zero precision beyond two digits is rejected.
+          examples: ["12.50", "10", "0.01"]
         occurredOn: {type: string, format: date}
         description: {type: string, minLength: 1, maxLength: 500}
         categoryId: {type: string, format: uuid}
@@ -233,7 +253,11 @@ components:
         id: {type: string, format: uuid}
         accountId: {type: string, format: uuid}
         type: {type: string, enum: [INCOME, EXPENSE, REVERSAL]}
-        amount: {type: number, format: decimal}
+        amount:
+          type: string
+          pattern: '^(?:[0-9]*[1-9][0-9]*(?:\.[0-9]{1,2})?|0*\.(?:[0-9]?[1-9]|[1-9][0-9]?))$'
+          description: Canonical positive EUR decimal string with exactly two fractional digits.
+          examples: ["12.50"]
         currency: {type: string, enum: [EUR]}
         occurredOn: {type: string, format: date}
         description: {type: string}

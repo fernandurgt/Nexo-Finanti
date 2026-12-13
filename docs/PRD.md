@@ -82,6 +82,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 ## 7. Domain and financial rules
 
 - Store money as PostgreSQL NUMERIC and Java BigDecimal; never use binary floating-point for money.
+- The initial EUR contract has exactly two fractional digits. Normalize values representable at that scale without rounding; reject values with non-zero precision beyond two digits. REST request and response monetary values are decimal strings without exponent notation; responses always use two fractional digits.
 - Currency is explicit at account and transaction boundaries. Do not silently aggregate different currencies.
 - MVP begins with EUR. Multi-currency conversion is deferred until exchange-rate source, timestamp, precision, and valuation semantics are defined.
 - A transaction is an immutable financial fact after posting. Corrections use explicit reversal/adjustment records with actor, reason, and reference.
@@ -125,7 +126,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 - Financial writes and corresponding audit/idempotency records are atomic.
 - Concurrent writes cannot lose or duplicate accepted transactions.
 - Transfer debit and credit post atomically.
-- Calculations have deterministic tests and defined rounding rules.
+- Calculations have deterministic tests and explicitly defined rounding rules; posted EUR amounts are never silently rounded.
 
 ### Security
 - Authentication, object authorization, session lifecycle, import handling, and AI boundaries have negative tests.

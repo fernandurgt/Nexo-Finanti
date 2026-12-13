@@ -1,7 +1,7 @@
 package com.nexofinanti.core.transaction.presentation;
 
+import com.nexofinanti.core.account.domain.Money;
 import com.nexofinanti.core.transaction.domain.FinancialTransaction;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -10,7 +10,7 @@ public record TransactionResponse(
     UUID id,
     UUID accountId,
     String type,
-    BigDecimal amount,
+    String amount,
     String currency,
     LocalDate occurredOn,
     String description,
@@ -22,7 +22,7 @@ public record TransactionResponse(
         transaction.id(),
         transaction.accountId(),
         transaction.type().name(),
-        transaction.amount().amount(),
+        Money.canonicalString(transaction.amount().amount()),
         transaction.amount().currency().name(),
         transaction.occurredOn(),
         transaction.description(),

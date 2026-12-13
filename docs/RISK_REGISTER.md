@@ -18,6 +18,7 @@
 | R-14 | Product name conflicts with an existing mark/domain. | Medium | Verify availability before public launch or commercial positioning. |
 | R-15 | Manually entered or imported records are mistaken for bank-verified facts. | High | Label provenance in entry, import, and dashboard flows; do not imply bank verification in the MVP. |
 | R-16 | Privileged database access can alter or remove audit-event protection and historical records. | Critical | PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE. This is not tamper-proof storage; use a separately restricted database-owner/application-role model and validate privileged access controls before production. |
+| R-17 | Inconsistent decimal precision or implicit rounding changes financial values. | High | Enforce exact two-digit EUR normalization with no rounding in Java, JSON string validation at the API boundary, PostgreSQL scale checks, and unit/integration tests. |
 
 ## Current technical debt
 

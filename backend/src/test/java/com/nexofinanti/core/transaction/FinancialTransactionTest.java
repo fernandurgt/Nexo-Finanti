@@ -31,6 +31,13 @@ class FinancialTransactionTest {
   }
 
   @Test
+  void rejectsPostedAmountsWithNonZeroPrecisionBeyondTwoDigits() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> transaction(TransactionType.EXPENSE, new BigDecimal("10.234"), null, null));
+  }
+
+  @Test
   void reversalRequiresReferenceAndReason() {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> transaction(TransactionType.REVERSAL, BigDecimal.ONE, null, null));

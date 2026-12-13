@@ -22,6 +22,8 @@ Identity-provider subject, normalized email reference where needed, account stat
 ### FinancialAccount
 Fields: id, owner_user_id, name, account_type, currency, opening_balance, opened_on, status, timestamps. Candidate account types: CURRENT, SAVINGS, CASH, CREDIT_CARD. Credit-card semantics require a liability model decision before enabling. Opening balance is a baseline fact. Each account is owned by exactly one user in MVP.
 
+Initial EUR monetary values use `BigDecimal` and PostgreSQL `NUMERIC`, normalized to scale 2 only when that conversion is exact. Non-zero precision beyond two fractional digits is rejected; no monetary value is silently rounded. Opening balances may be negative; posted transaction magnitudes must be positive. REST monetary values use JSON decimal strings without exponent notation, and responses use canonical strings with exactly two fractional digits.
+
 ### FinancialTransaction
 Fields: id, owner_user_id, account_id, transaction_type, amount, currency, occurred_at, booking_date, description, category_id, status, source, created_at, posted_at, optional reversal_of_id, optional idempotency_reference.
 

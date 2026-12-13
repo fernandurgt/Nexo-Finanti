@@ -65,10 +65,10 @@ class FinancialCoreIntegrationTest {
         jdbc.queryForObject(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
             Integer.class);
-    assertThat(version).isEqualTo(2);
+    assertThat(version).isEqualTo(3);
     assertThat(
             jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' AND success = true",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success = true",
                 Integer.class))
         .isEqualTo(1);
     assertThat(
@@ -127,9 +127,9 @@ class FinancialCoreIntegrationTest {
   }
 
   @Test
-  void databaseRejectsNonFiniteOpeningBalancesAndTransactionAmounts() {
+  void databaseRejectsNonFiniteAndExcessPrecisionAmounts() {
     String owner = "finite-value-user-" + UUID.randomUUID();
-    for (String value : new String[] {"Infinity", "-Infinity", "NaN"}) {
+    for (String value : new String[] {"Infinity", "-Infinity", "NaN", "1.001"}) {
       assertThatThrownBy(
               () ->
                   jdbc.update(
@@ -153,7 +153,7 @@ class FinancialCoreIntegrationTest {
                 CurrencyCode.EUR,
                 BigDecimal.ZERO)
             .id();
-    for (String value : new String[] {"Infinity", "NaN"}) {
+    for (String value : new String[] {"Infinity", "NaN", "1.001"}) {
       assertThatThrownBy(
               () ->
                   jdbc.update(
@@ -461,7 +461,7 @@ class FinancialCoreIntegrationTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"type\":\"INCOME\",\"amount\":10,\"occurredOn\":\"2026-12-01\",\"description\":\"Unauthorized\"}")
+                    "{\"type\":\"INCOME\",\"amount\":\"10\",\"occurredOn\":\"2026-12-01\",\"description\":\"Unauthorized\"}")
                 .with(user("http-user-a-" + UUID.randomUUID())))
         .andExpect(status().isNotFound());
   }
@@ -471,7 +471,7 @@ class FinancialCoreIntegrationTest {
     String owner = "http-financial-user-" + UUID.randomUUID();
     String accountJson =
         """
-                {"name":"Daily","type":"CURRENT","currency":"EUR","openingBalance":100.00}
+                {"name":"Daily","type":"CURRENT","currency":"EUR","openingBalance":"100.00"}
                 """;
     String accountBody =
         mvc.perform(
@@ -481,6 +481,8 @@ class FinancialCoreIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(accountJson))
             .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.openingBalance").value("100.00"))
+            .andExpect(jsonPath("$.balance").value("100.00"))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -489,7 +491,7 @@ class FinancialCoreIntegrationTest {
     UUID accountId = UUID.fromString(idMatcher.group(1));
     String transactionJson =
         """
-                {"type":"EXPENSE","amount":12.50,"occurredOn":"2026-12-01","description":"Groceries"}
+                {"type":"EXPENSE","amount":"12.50","occurredOn":"2026-12-01","description":"Groceries"}
                 """;
     mvc.perform(
             post("/api/v1/accounts/{id}/transactions", accountId)
@@ -497,10 +499,145 @@ class FinancialCoreIntegrationTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(transactionJson))
-        .andExpect(status().isCreated());
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.amount").value("12.50"));
     mvc.perform(get("/api/v1/accounts/{id}/balance", accountId).with(user(owner)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.amount").value(87.5));
+        .andExpect(jsonPath("$.amount").value("87.50"));
+  }
+
+  @Test
+  void httpMoneyStringsNormalizeAndEquivalentRepresentationsReplayIdempotently() throws Exception {
+    String owner = "money-contract-user-" + UUID.randomUUID();
+    String accountKey = UUID.randomUUID().toString();
+    String accountBody =
+        mvc.perform(
+                post("/api/v1/accounts")
+                    .with(user(owner))
+                    .header("Idempotency-Key", accountKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"name\":\"Canonical\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":\"10\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.openingBalance").value("10.00"))
+            .andExpect(jsonPath("$.balance").value("10.00"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    Matcher accountIdMatcher = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(accountBody);
+    assertThat(accountIdMatcher.find()).isTrue();
+    UUID accountId = UUID.fromString(accountIdMatcher.group(1));
+
+    String accountReplayBody =
+        mvc.perform(
+                post("/api/v1/accounts")
+                    .with(user(owner))
+                    .header("Idempotency-Key", accountKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"name\":\"Canonical\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":\"10.00\"}"))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    Matcher replayedAccountId = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(accountReplayBody);
+    assertThat(replayedAccountId.find()).isTrue();
+    assertThat(UUID.fromString(replayedAccountId.group(1))).isEqualTo(accountId);
+
+    String transactionKey = UUID.randomUUID().toString();
+    String transactionBody =
+        mvc.perform(
+                post("/api/v1/accounts/{id}/transactions", accountId)
+                    .with(user(owner))
+                    .header("Idempotency-Key", transactionKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"type\":\"INCOME\",\"amount\":\"1.5\",\"occurredOn\":\"2026-12-01\",\"description\":\"Canonical income\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.amount").value("1.50"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    Matcher transactionIdMatcher = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(transactionBody);
+    assertThat(transactionIdMatcher.find()).isTrue();
+    UUID transactionId = UUID.fromString(transactionIdMatcher.group(1));
+
+    String replayedTransactionBody =
+        mvc.perform(
+                post("/api/v1/accounts/{id}/transactions", accountId)
+                    .with(user(owner))
+                    .header("Idempotency-Key", transactionKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        "{\"type\":\"INCOME\",\"amount\":\"1.50\",\"occurredOn\":\"2026-12-01\",\"description\":\"Canonical income\"}"))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    Matcher replayedTransactionId =
+        Pattern.compile("\"id\":\"([^\"]+)\"").matcher(replayedTransactionBody);
+    assertThat(replayedTransactionId.find()).isTrue();
+    assertThat(UUID.fromString(replayedTransactionId.group(1))).isEqualTo(transactionId);
+
+    mvc.perform(get("/api/v1/accounts/{id}/balance", accountId).with(user(owner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.amount").value("11.50"));
+
+    mvc.perform(
+            post("/api/v1/accounts")
+                .with(user(owner))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"Negative opening\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":\"-10.25\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.openingBalance").value("-10.25"))
+        .andExpect(jsonPath("$.balance").value("-10.25"));
+  }
+
+  @Test
+  void httpMoneyFieldsRejectNumericTokensAndExcessPrecisionWithoutWrites() throws Exception {
+    String owner = "invalid-money-user-" + UUID.randomUUID();
+    var account =
+        accounts.create(
+            new ActorId(owner),
+            UUID.randomUUID().toString(),
+            "Money validation",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    int[] before = writeCounts(owner);
+
+    for (String invalidAccountBody :
+        new String[] {
+          "{\"name\":\"Numeric\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":10.00}",
+          "{\"name\":\"Precision\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":\"10.234\"}"
+        }) {
+      mvc.perform(
+              post("/api/v1/accounts")
+                  .with(user(owner))
+                  .header("Idempotency-Key", UUID.randomUUID().toString())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(invalidAccountBody))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("The request is invalid"));
+    }
+
+    for (String invalidTransactionAmount : new String[] {"1.00", "\"1.234\"", "\"-1.00\""}) {
+      mvc.perform(
+              post("/api/v1/accounts/{id}/transactions", account.id())
+                  .with(user(owner))
+                  .header("Idempotency-Key", UUID.randomUUID().toString())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      "{\"type\":\"INCOME\",\"amount\":"
+                          + invalidTransactionAmount
+                          + ",\"occurredOn\":\"2026-12-01\",\"description\":\"Invalid amount\"}"))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("The request is invalid"));
+    }
+
+    assertThat(writeCounts(owner)).containsExactly(before);
   }
 
   @Test
@@ -516,13 +653,13 @@ class FinancialCoreIntegrationTest {
             BigDecimal.ZERO);
     String transactionJson =
         """
-                {"type":"INCOME","amount":10,"occurredOn":"2026-12-01","description":"Header test"}
+                {"type":"INCOME","amount":"10","occurredOn":"2026-12-01","description":"Header test"}
                 """;
     String[] paths = {
       "/api/v1/accounts", "/api/v1/categories", "/api/v1/accounts/" + account.id() + "/transactions"
     };
     String[] bodies = {
-      "{\"name\":\"Header Account\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":0}",
+      "{\"name\":\"Header Account\",\"type\":\"CURRENT\",\"currency\":\"EUR\",\"openingBalance\":\"0\"}",
       "{\"name\":\"Header Category\",\"type\":\"INCOME\"}",
       transactionJson
     };
@@ -581,7 +718,7 @@ class FinancialCoreIntegrationTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"name\":\"Invalid\",\"type\":\"current\",\"currency\":\"EUR\",\"openingBalance\":0}"))
+                    "{\"name\":\"Invalid\",\"type\":\"current\",\"currency\":\"EUR\",\"openingBalance\":\"0\"}"))
         .andExpect(status().isBadRequest());
 
     mvc.perform(
@@ -590,7 +727,7 @@ class FinancialCoreIntegrationTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"name\":\"Custom\",\"type\":\"CUSTOM_LEDGER\",\"currency\":\"EUR\",\"openingBalance\":0}"))
+                    "{\"name\":\"Custom\",\"type\":\"CUSTOM_LEDGER\",\"currency\":\"EUR\",\"openingBalance\":\"0\"}"))
         .andExpect(status().isCreated());
   }
 }

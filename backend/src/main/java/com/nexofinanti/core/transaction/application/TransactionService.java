@@ -69,7 +69,7 @@ public class TransactionService {
             "transaction.create",
             accountId.toString(),
             type.name(),
-            amount.stripTrailingZeros().toPlainString(),
+            transactionMoney.amount().toPlainString(),
             account.openingBalance().currency().name(),
             occurredOn.toString(),
             description,

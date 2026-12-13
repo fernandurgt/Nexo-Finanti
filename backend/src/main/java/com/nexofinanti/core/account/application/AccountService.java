@@ -46,7 +46,7 @@ public class AccountService {
     Money openingMoney = new Money(openingBalance, currency);
     String fingerprint =
         RequestFingerprint.of(
-            "account.create", name, type, currency.name(), canonical(openingBalance));
+            "account.create", name, type, currency.name(), openingMoney.amount().toPlainString());
     IdempotencyRepository.Claim claim = idempotency.claim(owner, CREATE_SCOPE, key, fingerprint);
     if (!claim.acquired()) {
       if (!"ACCOUNT".equals(claim.resourceType())) {
@@ -78,9 +78,5 @@ public class AccountService {
     FinancialAccount account =
         accounts.findAccount(id, owner).orElseThrow(ResourceNotFoundException::new);
     return new AccountView(account, accounts.balance(id, owner));
-  }
-
-  private static String canonical(java.math.BigDecimal amount) {
-    return amount.stripTrailingZeros().toPlainString();
   }
 }

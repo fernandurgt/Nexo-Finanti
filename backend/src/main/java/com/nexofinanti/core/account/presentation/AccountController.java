@@ -1,6 +1,7 @@
 package com.nexofinanti.core.account.presentation;
 
 import com.nexofinanti.core.account.application.AccountService;
+import com.nexofinanti.core.account.domain.Money;
 import com.nexofinanti.core.identity.CurrentActor;
 import com.nexofinanti.core.shared.api.IdempotencyKey;
 import jakarta.validation.Valid;
@@ -39,7 +40,7 @@ public class AccountController {
             request.name(),
             request.type(),
             request.currency(),
-            request.openingBalance());
+            Money.parseDecimal(request.openingBalance()));
     var response = AccountResponse.from(accounts.get(currentActor.requireActor(), account.id()));
     return ResponseEntity.created(URI.create("/api/v1/accounts/" + account.id())).body(response);
   }
@@ -53,10 +54,11 @@ public class AccountController {
   public BalanceResponse balance(@PathVariable UUID accountId) {
     var account = accounts.get(currentActor.requireActor(), accountId);
     return new BalanceResponse(
-        account.account().openingBalance().currency().name(), account.balance());
+        account.account().openingBalance().currency().name(),
+        Money.canonicalString(account.balance()));
   }
 
-  public record BalanceResponse(String currency, java.math.BigDecimal amount) {}
+  public record BalanceResponse(String currency, String amount) {}
 
   @GetMapping("/{accountId}")
   public AccountResponse get(@PathVariable UUID accountId) {

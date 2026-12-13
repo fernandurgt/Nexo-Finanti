@@ -1,7 +1,7 @@
 package com.nexofinanti.core.account.presentation;
 
 import com.nexofinanti.core.account.application.AccountView;
-import java.math.BigDecimal;
+import com.nexofinanti.core.account.domain.Money;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -10,8 +10,8 @@ public record AccountResponse(
     String name,
     String type,
     String currency,
-    BigDecimal openingBalance,
-    BigDecimal balance,
+    String openingBalance,
+    String balance,
     Instant createdAt) {
   public static AccountResponse from(AccountView view) {
     var account = view.account();
@@ -20,8 +20,8 @@ public record AccountResponse(
         account.name(),
         account.type(),
         account.openingBalance().currency().name(),
-        account.openingBalance().amount(),
-        view.balance(),
+        Money.canonicalString(account.openingBalance().amount()),
+        Money.canonicalString(view.balance()),
         account.createdAt());
   }
 }
