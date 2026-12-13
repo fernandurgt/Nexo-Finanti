@@ -14,10 +14,12 @@ import com.nexofinanti.core.identity.ActorId;
 import com.nexofinanti.core.shared.api.ConflictException;
 import com.nexofinanti.core.transaction.application.CategoryService;
 import com.nexofinanti.core.transaction.application.TransactionService;
+import com.nexofinanti.core.transaction.domain.FinancialTransaction;
 import com.nexofinanti.core.transaction.domain.TransactionType;
 import com.nexofinanti.core.transfer.application.TransferService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -70,10 +72,10 @@ class FinancialCoreIntegrationTest {
         jdbc.queryForObject(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
             Integer.class);
-    assertThat(version).isEqualTo(4);
+    assertThat(version).isEqualTo(5);
     assertThat(
             jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '4' AND success = true",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success = true",
                 Integer.class))
         .isEqualTo(1);
     assertThat(
@@ -394,6 +396,131 @@ class FinancialCoreIntegrationTest {
                 "SELECT transaction_type, amount, description FROM financial_transactions WHERE id = ?",
                 posted.id()))
         .containsAllEntriesOf(original);
+  }
+
+  @Test
+  void ledgerTruncationIsRejectedWithoutChangingTransactionsTransfersBalancesOrHistory() {
+    ActorId owner = new ActorId("ledger-truncate-user-" + UUID.randomUUID());
+    var source =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Source",
+            "CURRENT",
+            CurrencyCode.EUR,
+            new BigDecimal("100.00"));
+    var destination =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Destination",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            new BigDecimal("20.00"));
+    var expense =
+        transactions.record(
+            owner,
+            source.id(),
+            UUID.randomUUID().toString(),
+            TransactionType.EXPENSE,
+            new BigDecimal("4.00"),
+            LocalDate.of(2026, 12, 9),
+            "Before transfer",
+            null);
+    var transfer =
+        transfers.post(
+            owner,
+            UUID.randomUUID().toString(),
+            source.id(),
+            destination.id(),
+            new BigDecimal("25.00"),
+            LocalDate.of(2026, 12, 10),
+            "Protected transfer");
+    var expectedSourceHistory = List.of(transfer.sourceTransactionId(), expense.id());
+    var expectedDestinationHistory = List.of(transfer.destinationTransactionId());
+
+    assertLedgerStateAfterRejectedTruncate(
+        owner,
+        source.id(),
+        destination.id(),
+        expense.id(),
+        transfer.id(),
+        expectedSourceHistory,
+        expectedDestinationHistory);
+    assertThatThrownBy(() -> jdbc.execute("TRUNCATE TABLE financial_transactions"))
+        .isInstanceOf(DataAccessException.class)
+        .hasStackTraceContaining(
+            "TRUNCATE is not permitted on protected financial table financial_transactions");
+    assertLedgerStateAfterRejectedTruncate(
+        owner,
+        source.id(),
+        destination.id(),
+        expense.id(),
+        transfer.id(),
+        expectedSourceHistory,
+        expectedDestinationHistory);
+
+    jdbc.execute(
+        "ALTER TABLE financial_transactions DISABLE TRIGGER financial_transactions_reject_truncate");
+    try {
+      assertThatThrownBy(() -> jdbc.execute("TRUNCATE TABLE financial_transfers CASCADE"))
+          .isInstanceOf(DataAccessException.class)
+          .hasStackTraceContaining(
+              "TRUNCATE is not permitted on protected financial table financial_transfers");
+    } finally {
+      jdbc.execute(
+          "ALTER TABLE financial_transactions ENABLE TRIGGER financial_transactions_reject_truncate");
+    }
+    assertLedgerStateAfterRejectedTruncate(
+        owner,
+        source.id(),
+        destination.id(),
+        expense.id(),
+        transfer.id(),
+        expectedSourceHistory,
+        expectedDestinationHistory);
+  }
+
+  private void assertLedgerStateAfterRejectedTruncate(
+      ActorId owner,
+      UUID sourceAccountId,
+      UUID destinationAccountId,
+      UUID expenseId,
+      UUID transferId,
+      List<UUID> expectedSourceHistory,
+      List<UUID> expectedDestinationHistory) {
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE id = ? AND owner_id = ?",
+                Integer.class,
+                expenseId,
+                owner.value()))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE transfer_id = ?",
+                Integer.class,
+                transferId))
+        .isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transfers WHERE id = ? AND owner_id = ?",
+                Integer.class,
+                transferId,
+                owner.value()))
+        .isEqualTo(1);
+    assertThat(transactions.balance(owner, sourceAccountId)).isEqualByComparingTo("71.00");
+    assertThat(transactions.balance(owner, destinationAccountId)).isEqualByComparingTo("45.00");
+    assertThat(
+            transactions.history(owner, sourceAccountId, null, null, 0, 25).items().stream()
+                .map(FinancialTransaction::id)
+                .toList())
+        .containsExactlyElementsOf(expectedSourceHistory);
+    assertThat(
+            transactions.history(owner, destinationAccountId, null, null, 0, 25).items().stream()
+                .map(FinancialTransaction::id)
+                .toList())
+        .containsExactlyElementsOf(expectedDestinationHistory);
   }
 
   @Test

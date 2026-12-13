@@ -13,13 +13,14 @@ NexoFinanti helps individuals understand cash flow, plan financial goals, model 
 - Owner-scoped account and category APIs.
 - Income/expense posting with immutable transaction rows, user-owned category references, idempotency, and audit records.
 - Atomic internal bookkeeping transfers between same-owner EUR accounts, represented by paired immutable transaction legs. Transfers record movements already performed outside NexoFinanti and do not initiate payments.
+- PostgreSQL triggers reject ordinary UPDATE and DELETE operations on posted transactions and transfers, and reject TRUNCATE on both financial ledger tables.
 - PostgreSQL rejects ordinary UPDATE, DELETE, and TRUNCATE operations on audit events through Flyway-installed triggers.
 - Derived balances and transaction history with date filtering and deterministic pagination.
 - Unit, architecture, PostgreSQL, and HTTP security tests.
 
 The repository does not yet include a production identity provider adapter. Every API route requires an authenticated Spring Security principal and fails closed for anonymous requests. Test principals are used only by automated tests; clients cannot choose ownership with a user ID header. Identity provider and account recovery policy remain open. No external security review has been completed.
 
-Audit-event triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations, but they do not make audit storage tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
+Audit-event and financial-ledger triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations on their protected tables, but they do not make the records tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
 
 EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two fractional digits. REST money values are decimal strings, normalized to two digits without rounding; values with non-zero precision beyond two digits and numeric JSON tokens are rejected. The final supported account-type set still requires a product decision; credit-card liability semantics are not implemented. Do not use this state for production financial data.
 
