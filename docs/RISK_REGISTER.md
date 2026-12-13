@@ -17,6 +17,7 @@
 | R-13 | Product scope becomes too broad for a credible MVP. | High | Phase gates; prioritize core records, security, and cash-flow utility. |
 | R-14 | Product name conflicts with an existing mark/domain. | Medium | Verify availability before public launch or commercial positioning. |
 | R-15 | Manually entered or imported records are mistaken for bank-verified facts. | High | Label provenance in entry, import, and dashboard flows; do not imply bank verification in the MVP. |
+| R-16 | Privileged database access can alter or remove audit-event protection and historical records. | Critical | PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE. This is not tamper-proof storage; use a separately restricted database-owner/application-role model and validate privileged access controls before production. |
 
 ## Current technical debt
 
@@ -25,6 +26,7 @@
 - Credit-card and multi-currency semantics remain open.
 - Savings-goal allocation remains undecided. Full reversal only is accepted for the initial MVP; partial corrections remain deferred and no reversal endpoint is implemented.
 - Production identity integration and account recovery policy remain incomplete. No external security review has been completed.
+- Audit-event triggers block ordinary UPDATE, DELETE, and TRUNCATE, but a privileged database owner or superuser can alter or remove them; separate restricted database-owner/application-role separation remains incomplete.
 - Threat model validation and privacy review remain incomplete.
 - No representative dataset, forecast evaluation, or performance baseline exists.
 - No market validation or usability evidence exists.

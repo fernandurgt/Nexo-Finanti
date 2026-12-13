@@ -65,12 +65,65 @@ class FinancialCoreIntegrationTest {
         jdbc.queryForObject(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
             Integer.class);
-    assertThat(version).isEqualTo(1);
+    assertThat(version).isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' AND success = true",
+                Integer.class))
+        .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(DISTINCT trigger_name) FROM information_schema.triggers WHERE trigger_name = 'financial_transactions_immutable'",
                 Integer.class))
         .isEqualTo(1);
+  }
+
+  @Test
+  void auditEventsAreAppendOnlyAtTheDatabaseBoundary() {
+    UUID eventId = UUID.randomUUID();
+    String ownerId = "audit-append-only-" + UUID.randomUUID();
+    UUID resourceId = UUID.randomUUID();
+    jdbc.update(
+        "INSERT INTO audit_events (id, owner_id, action, resource_type, resource_id, occurred_at) VALUES (?, ?, ?, ?, ?, now())",
+        eventId,
+        ownerId,
+        "TEST_EVENT",
+        "TEST_RESOURCE",
+        resourceId);
+
+    var original =
+        jdbc.queryForMap(
+            "SELECT owner_id, action, resource_type, resource_id FROM audit_events WHERE id = ?",
+            eventId);
+    assertThat(original).containsEntry("owner_id", ownerId).containsEntry("action", "TEST_EVENT");
+
+    assertThatThrownBy(
+            () -> jdbc.update("UPDATE audit_events SET action = 'CHANGED' WHERE id = ?", eventId))
+        .isInstanceOf(DataAccessException.class)
+        .hasMessageContaining("audit_events are append-only: UPDATE is not permitted");
+    assertAuditEventUnchanged(eventId, original);
+
+    assertThatThrownBy(() -> jdbc.update("DELETE FROM audit_events WHERE id = ?", eventId))
+        .isInstanceOf(DataAccessException.class)
+        .hasMessageContaining("audit_events are append-only: DELETE is not permitted");
+    assertAuditEventUnchanged(eventId, original);
+
+    assertThatThrownBy(() -> jdbc.execute("TRUNCATE TABLE audit_events"))
+        .isInstanceOf(DataAccessException.class)
+        .hasMessageContaining("audit_events are append-only: TRUNCATE is not permitted");
+    assertAuditEventUnchanged(eventId, original);
+  }
+
+  private void assertAuditEventUnchanged(UUID eventId, java.util.Map<String, Object> original) {
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_events WHERE id = ?", Integer.class, eventId))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT owner_id, action, resource_type, resource_id FROM audit_events WHERE id = ?",
+                eventId))
+        .containsAllEntriesOf(original);
   }
 
   @Test

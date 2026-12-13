@@ -43,7 +43,7 @@ Fields: id, owner_user_id, name, target_amount, currency, target_date, status, t
 Fields: id, owner_user_id, operation_scope, key, request_fingerprint, response_reference, created_at, expires_at. Uniqueness is scoped to owner and operation. Same key/same payload replays the original outcome; same key/different payload conflicts. Retention and replay window must be documented.
 
 ### AuditEvent
-Fields: id, owner_user_id, optional actor_subject, event_type, resource_type, resource_id, occurred_at, correlation_id, allowlisted metadata. Store only what is required for accountability; never log credentials, access tokens, full bank statement rows, or raw LLM prompts by default.
+Fields: id, owner_user_id, optional actor_subject, event_type, resource_type, resource_id, occurred_at, correlation_id, allowlisted metadata. Store only what is required for accountability; never log credentials, access tokens, full bank statement rows, or raw LLM prompts by default. Phase 1 PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations. This is not tamper-proof storage: a privileged database owner or superuser can alter or remove the triggers. A restricted database-owner/application-role model remains a production requirement.
 
 ### SecuritySession (logical model)
 Session/device record or identity-provider reference, user_id, provider/session reference, created/last_seen/expiry/revocation timestamps, safe device label, risk signals. If session control is delegated to an identity provider, NexoFinanti stores only supported references and state required by the UI.

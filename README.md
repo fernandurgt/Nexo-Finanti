@@ -12,10 +12,13 @@ NexoFinanti helps individuals understand cash flow, plan financial goals, model 
 - PostgreSQL schema managed by Flyway.
 - Owner-scoped account and category APIs.
 - Income/expense posting with immutable transaction rows, user-owned category references, idempotency, and audit records.
+- PostgreSQL rejects ordinary UPDATE, DELETE, and TRUNCATE operations on audit events through Flyway-installed triggers.
 - Derived balances and transaction history with date filtering and deterministic pagination.
 - Unit, architecture, PostgreSQL, and HTTP security tests.
 
 The repository does not yet include a production identity provider adapter. Every API route requires an authenticated Spring Security principal and fails closed for anonymous requests. Test principals are used only by automated tests; clients cannot choose ownership with a user ID header. Identity provider and account recovery policy remain open. No external security review has been completed.
+
+Audit-event triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations, but they do not make audit storage tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
 
 EUR amount scale/rounding and the final supported account-type set require product decisions. Until those decisions are made, the API preserves exact `BigDecimal`/PostgreSQL `NUMERIC` values and accepts syntactically valid account type codes; credit-card liability semantics are not implemented. Do not use this state for production financial data.
 
