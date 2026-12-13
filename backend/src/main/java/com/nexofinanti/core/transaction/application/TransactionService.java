@@ -96,6 +96,7 @@ public class TransactionService {
             categoryId,
             null,
             null,
+            null,
             clock.instant());
     transactions.insert(transaction);
     auditLog.record(

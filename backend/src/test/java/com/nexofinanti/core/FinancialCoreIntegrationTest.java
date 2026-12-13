@@ -15,6 +15,7 @@ import com.nexofinanti.core.shared.api.ConflictException;
 import com.nexofinanti.core.transaction.application.CategoryService;
 import com.nexofinanti.core.transaction.application.TransactionService;
 import com.nexofinanti.core.transaction.domain.TransactionType;
+import com.nexofinanti.core.transfer.application.TransferService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -31,6 +32,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -56,8 +59,10 @@ class FinancialCoreIntegrationTest {
   @Autowired AccountService accounts;
   @Autowired CategoryService categories;
   @Autowired TransactionService transactions;
+  @Autowired TransferService transfers;
   @Autowired JdbcTemplate jdbc;
   @Autowired MockMvc mvc;
+  @Autowired PlatformTransactionManager transactionManager;
 
   @Test
   void migrationCreatesFinancialSchemaAndConstraints() {
@@ -65,10 +70,15 @@ class FinancialCoreIntegrationTest {
         jdbc.queryForObject(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
             Integer.class);
-    assertThat(version).isEqualTo(3);
+    assertThat(version).isEqualTo(4);
     assertThat(
             jdbc.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success = true",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '4' AND success = true",
+                Integer.class))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'financial_transfers'",
                 Integer.class))
         .isEqualTo(1);
     assertThat(
@@ -384,6 +394,528 @@ class FinancialCoreIntegrationTest {
                 "SELECT transaction_type, amount, description FROM financial_transactions WHERE id = ?",
                 posted.id()))
         .containsAllEntriesOf(original);
+  }
+
+  @Test
+  void internalTransferPostsPairedLegsBalancesAndHistoryWithoutChangingConsolidatedBalance()
+      throws Exception {
+    String owner = "transfer-user-" + UUID.randomUUID();
+    ActorId actor = new ActorId(owner);
+    var source =
+        accounts.create(
+            actor,
+            UUID.randomUUID().toString(),
+            "Source",
+            "CURRENT",
+            CurrencyCode.EUR,
+            new BigDecimal("100.00"));
+    var destination =
+        accounts.create(
+            actor,
+            UUID.randomUUID().toString(),
+            "Destination",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            new BigDecimal("20.00"));
+    String key = UUID.randomUUID().toString();
+    String body =
+        "{\"sourceAccountId\":\""
+            + source.id()
+            + "\",\"destinationAccountId\":\""
+            + destination.id()
+            + "\",\"amount\":\"25.00\",\"occurredOn\":\"2026-12-10\",\"description\":\"Move savings\"}";
+
+    String response =
+        mvc.perform(
+                post("/api/v1/transfers")
+                    .with(user(owner))
+                    .header("Idempotency-Key", key)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.amount").value("25.00"))
+            .andExpect(jsonPath("$.currency").value("EUR"))
+            .andExpect(jsonPath("$.sourceAccountId").value(source.id().toString()))
+            .andExpect(jsonPath("$.destinationAccountId").value(destination.id().toString()))
+            .andExpect(jsonPath("$.sourceTransactionId").isNotEmpty())
+            .andExpect(jsonPath("$.destinationTransactionId").isNotEmpty())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    Matcher transferIdMatcher = Pattern.compile("\"transferId\":\"([^\"]+)\"").matcher(response);
+    assertThat(transferIdMatcher.find()).isTrue();
+    UUID transferId = UUID.fromString(transferIdMatcher.group(1));
+
+    mvc.perform(
+            post("/api/v1/transfers")
+                .with(user(owner))
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.transferId").value(transferId.toString()));
+    mvc.perform(
+            post("/api/v1/transfers")
+                .with(user(owner))
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body.replace("25.00", "26.00")))
+        .andExpect(status().isConflict());
+
+    assertThat(transactions.balance(actor, source.id())).isEqualByComparingTo("75.00");
+    assertThat(transactions.balance(actor, destination.id())).isEqualByComparingTo("45.00");
+    assertThat(
+            transactions
+                .balance(actor, source.id())
+                .add(transactions.balance(actor, destination.id())))
+        .isEqualByComparingTo("120.00");
+    var sourceHistory = transactions.history(actor, source.id(), null, null, 0, 25);
+    var destinationHistory = transactions.history(actor, destination.id(), null, null, 0, 25);
+    assertThat(sourceHistory.items())
+        .anySatisfy(
+            leg -> {
+              assertThat(leg.type()).isEqualTo(TransactionType.TRANSFER_OUT);
+              assertThat(leg.transferId()).isEqualTo(transferId);
+            });
+    assertThat(destinationHistory.items())
+        .anySatisfy(
+            leg -> {
+              assertThat(leg.type()).isEqualTo(TransactionType.TRANSFER_IN);
+              assertThat(leg.transferId()).isEqualTo(transferId);
+            });
+    mvc.perform(get("/api/v1/accounts/{id}/transactions", source.id()).with(user(owner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].type").value("TRANSFER_OUT"))
+        .andExpect(jsonPath("$.items[0].transferId").value(transferId.toString()));
+    mvc.perform(get("/api/v1/accounts/{id}/transactions", destination.id()).with(user(owner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].type").value("TRANSFER_IN"))
+        .andExpect(jsonPath("$.items[0].transferId").value(transferId.toString()));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE transfer_id = ?",
+                Integer.class,
+                transferId))
+        .isEqualTo(2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_events WHERE resource_id = ? AND action = 'TRANSFER_POSTED'",
+                Integer.class,
+                transferId))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ? AND operation_scope = 'transfer.create' AND idempotency_key = ?",
+                Integer.class,
+                owner,
+                key))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void transferAuthorizationAndAmountValidationRejectWithoutWrites() throws Exception {
+    String owner = "transfer-boundary-" + UUID.randomUUID();
+    ActorId actor = new ActorId(owner);
+    var source =
+        accounts.create(
+            actor,
+            UUID.randomUUID().toString(),
+            "Source",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    var destination =
+        accounts.create(
+            actor,
+            UUID.randomUUID().toString(),
+            "Destination",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    var foreign =
+        accounts.create(
+            new ActorId("foreign-transfer-user-" + UUID.randomUUID()),
+            UUID.randomUUID().toString(),
+            "Foreign",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    int[] before = writeCounts(owner);
+
+    mvc.perform(
+            post("/api/v1/transfers")
+                .with(user(owner))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(transferJson(source.id(), source.id(), "1.00")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            post("/api/v1/transfers")
+                .with(user(owner))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(transferJson(source.id(), foreign.id(), "1.00")))
+        .andExpect(status().isNotFound());
+    for (String amount : new String[] {"0", "-1", "1.001", "1e2"}) {
+      mvc.perform(
+              post("/api/v1/transfers")
+                  .with(user(owner))
+                  .header("Idempotency-Key", UUID.randomUUID().toString())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(transferJson(source.id(), destination.id(), amount)))
+          .andExpect(status().isBadRequest());
+    }
+    mvc.perform(
+            post("/api/v1/transfers")
+                .with(user(owner))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"sourceAccountId\":\""
+                        + source.id()
+                        + "\",\"destinationAccountId\":\""
+                        + destination.id()
+                        + "\",\"amount\":1.00,\"occurredOn\":\"2026-12-10\",\"description\":\"Numeric token\"}"))
+        .andExpect(status().isBadRequest());
+
+    assertThat(writeCounts(owner)).containsExactly(before);
+  }
+
+  @Test
+  void transferWritesRollBackWhenSecondLegOrAuditWriteFails() {
+    for (String failure : new String[] {"second-leg", "audit"}) {
+      String ownerValue = "transfer-rollback-" + failure + "-" + UUID.randomUUID();
+      ActorId owner = new ActorId(ownerValue);
+      var source =
+          accounts.create(
+              owner,
+              UUID.randomUUID().toString(),
+              "Source",
+              "CURRENT",
+              CurrencyCode.EUR,
+              BigDecimal.ZERO);
+      var destination =
+          accounts.create(
+              owner,
+              UUID.randomUUID().toString(),
+              "Destination",
+              "SAVINGS",
+              CurrencyCode.EUR,
+              BigDecimal.ZERO);
+      String key = UUID.randomUUID().toString();
+      String constraint =
+          "reject_transfer_"
+              + failure.replace('-', '_')
+              + "_"
+              + UUID.randomUUID().toString().replace("-", "");
+      String table = failure.equals("audit") ? "audit_events" : "financial_transactions";
+      String condition =
+          failure.equals("audit")
+              ? "action <> 'TRANSFER_POSTED' OR owner_id <> '" + ownerValue + "'"
+              : "transaction_type <> 'TRANSFER_IN' OR owner_id <> '" + ownerValue + "'";
+      jdbc.execute(
+          "ALTER TABLE " + table + " ADD CONSTRAINT " + constraint + " CHECK (" + condition + ")");
+      try {
+        assertThatThrownBy(
+                () ->
+                    transfers.post(
+                        owner,
+                        key,
+                        source.id(),
+                        destination.id(),
+                        new BigDecimal("8.00"),
+                        LocalDate.of(2026, 12, 10),
+                        "Atomic transfer"))
+            .isInstanceOf(DataAccessException.class);
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM financial_transfers WHERE owner_id = ?",
+                    Integer.class,
+                    ownerValue))
+            .isZero();
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?",
+                    Integer.class,
+                    ownerValue))
+            .isZero();
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ? AND operation_scope = 'transfer.create' AND idempotency_key = ?",
+                    Integer.class,
+                    ownerValue,
+                    key))
+            .isZero();
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM audit_events WHERE owner_id = ? AND action = 'TRANSFER_POSTED'",
+                    Integer.class,
+                    ownerValue))
+            .isZero();
+      } finally {
+        jdbc.execute("ALTER TABLE " + table + " DROP CONSTRAINT " + constraint);
+      }
+    }
+  }
+
+  @Test
+  void postgresRejectsMismatchedIncompleteAndDuplicateTransferLegsAtCommit() {
+    ActorId owner = new ActorId("transfer-constraints-" + UUID.randomUUID());
+    var source =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Source",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    var destination =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Destination",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+
+    ActorId foreignOwner = new ActorId("transfer-foreign-" + UUID.randomUUID());
+    var foreignAccount =
+        accounts.create(
+            foreignOwner,
+            UUID.randomUUID().toString(),
+            "Foreign",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    assertThatThrownBy(
+            () ->
+                insertTransferAggregate(UUID.randomUUID(), owner, source.id(), foreignAccount.id()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+
+    for (String invalidAmount : new String[] {"0", "NaN", "Infinity", "1.001"}) {
+      assertThatThrownBy(
+              () ->
+                  jdbc.update(
+                      "INSERT INTO financial_transfers (id, owner_id, source_account_id, destination_account_id, amount, currency, occurred_on, description, created_at) VALUES (?, ?, ?, ?, ?::numeric, 'EUR', DATE '2026-12-10', 'Invalid fixture', now())",
+                      UUID.randomUUID(),
+                      owner.value(),
+                      source.id(),
+                      destination.id(),
+                      invalidAmount))
+          .isInstanceOf(DataIntegrityViolationException.class);
+    }
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "INSERT INTO financial_transfers (id, owner_id, source_account_id, destination_account_id, amount, currency, occurred_on, description, created_at) VALUES (?, ?, ?, ?, 1.00, 'EUR', DATE '2026-12-10', 'Same account fixture', now())",
+                    UUID.randomUUID(),
+                    owner.value(),
+                    source.id(),
+                    source.id()))
+        .isInstanceOf(DataIntegrityViolationException.class);
+
+    UUID incompleteId = UUID.randomUUID();
+    assertThatThrownBy(
+            () ->
+                new TransactionTemplate(transactionManager)
+                    .execute(
+                        status -> {
+                          insertTransferAggregate(
+                              incompleteId, owner, source.id(), destination.id());
+                          insertTransferLeg(
+                              UUID.randomUUID(),
+                              incompleteId,
+                              owner,
+                              source.id(),
+                              "TRANSFER_OUT",
+                              "OUT",
+                              "5.00",
+                              "Transfer fixture");
+                          return null;
+                        }))
+        .hasStackTraceContaining("matching outbound and inbound legs");
+
+    UUID mismatchedId = UUID.randomUUID();
+    assertThatThrownBy(
+            () ->
+                new TransactionTemplate(transactionManager)
+                    .execute(
+                        status -> {
+                          insertTransferAggregate(
+                              mismatchedId, owner, source.id(), destination.id());
+                          insertTransferLeg(
+                              UUID.randomUUID(),
+                              mismatchedId,
+                              owner,
+                              source.id(),
+                              "TRANSFER_OUT",
+                              "OUT",
+                              "5.00",
+                              "Transfer fixture");
+                          insertTransferLeg(
+                              UUID.randomUUID(),
+                              mismatchedId,
+                              owner,
+                              destination.id(),
+                              "TRANSFER_IN",
+                              "IN",
+                              "6.00",
+                              "Transfer fixture");
+                          return null;
+                        }))
+        .hasStackTraceContaining("matching outbound and inbound legs");
+
+    UUID duplicateId = UUID.randomUUID();
+    assertThatThrownBy(
+            () ->
+                new TransactionTemplate(transactionManager)
+                    .execute(
+                        status -> {
+                          insertTransferAggregate(
+                              duplicateId, owner, source.id(), destination.id());
+                          insertTransferLeg(
+                              UUID.randomUUID(),
+                              duplicateId,
+                              owner,
+                              source.id(),
+                              "TRANSFER_OUT",
+                              "OUT",
+                              "5.00",
+                              "Transfer fixture");
+                          insertTransferLeg(
+                              UUID.randomUUID(),
+                              duplicateId,
+                              owner,
+                              source.id(),
+                              "TRANSFER_OUT",
+                              "OUT",
+                              "5.00",
+                              "Transfer fixture");
+                          return null;
+                        }))
+        .isInstanceOf(RuntimeException.class);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transfers WHERE id IN (?, ?, ?)",
+                Integer.class,
+                incompleteId,
+                mismatchedId,
+                duplicateId))
+        .isZero();
+  }
+
+  @Test
+  void transferAndItsLegsRejectUpdateDeleteAndSingleLegReversal() {
+    ActorId owner = new ActorId("transfer-immutable-" + UUID.randomUUID());
+    var source =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Source",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    var destination =
+        accounts.create(
+            owner,
+            UUID.randomUUID().toString(),
+            "Destination",
+            "SAVINGS",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+    var transfer =
+        transfers.post(
+            owner,
+            UUID.randomUUID().toString(),
+            source.id(),
+            destination.id(),
+            new BigDecimal("5.00"),
+            LocalDate.of(2026, 12, 10),
+            "Immutable transfer");
+    UUID sourceLeg = transfer.sourceTransactionId();
+
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "UPDATE financial_transfers SET description = 'Changed' WHERE id = ?",
+                    transfer.id()))
+        .isInstanceOf(DataAccessException.class);
+    assertThatThrownBy(
+            () -> jdbc.update("DELETE FROM financial_transfers WHERE id = ?", transfer.id()))
+        .isInstanceOf(DataAccessException.class);
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "UPDATE financial_transactions SET description = 'Changed' WHERE id = ?",
+                    sourceLeg))
+        .isInstanceOf(DataAccessException.class);
+    assertThatThrownBy(
+            () -> jdbc.update("DELETE FROM financial_transactions WHERE id = ?", sourceLeg))
+        .isInstanceOf(DataAccessException.class);
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "INSERT INTO financial_transactions (id, owner_id, account_id, transaction_type, amount, currency, occurred_on, description, reversal_of_id, correction_reason, created_at) VALUES (?, ?, ?, 'REVERSAL', 5.00, 'EUR', current_date, 'Single transfer leg reversal', ?, 'Not supported', now())",
+                    UUID.randomUUID(),
+                    owner.value(),
+                    source.id(),
+                    sourceLeg))
+        .isInstanceOf(DataAccessException.class)
+        .hasMessageContaining("A transfer leg cannot be reversed individually");
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transfers WHERE id = ?",
+                Integer.class,
+                transfer.id()))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM financial_transactions WHERE transfer_id = ?",
+                Integer.class,
+                transfer.id()))
+        .isEqualTo(2);
+  }
+
+  private String transferJson(UUID source, UUID destination, String amount) {
+    return "{\"sourceAccountId\":\""
+        + source
+        + "\",\"destinationAccountId\":\""
+        + destination
+        + "\",\"amount\":\""
+        + amount
+        + "\",\"occurredOn\":\"2026-12-10\",\"description\":\"Boundary transfer\"}";
+  }
+
+  private void insertTransferAggregate(
+      UUID transferId, ActorId owner, UUID source, UUID destination) {
+    jdbc.update(
+        "INSERT INTO financial_transfers (id, owner_id, source_account_id, destination_account_id, amount, currency, occurred_on, description, created_at) VALUES (?, ?, ?, ?, 5.00, 'EUR', DATE '2026-12-10', 'Transfer fixture', now())",
+        transferId,
+        owner.value(),
+        source,
+        destination);
+  }
+
+  private void insertTransferLeg(
+      UUID transactionId,
+      UUID transferId,
+      ActorId owner,
+      UUID accountId,
+      String type,
+      String role,
+      String amount,
+      String description) {
+    jdbc.update(
+        "INSERT INTO financial_transactions (id, owner_id, account_id, transaction_type, amount, currency, occurred_on, description, created_at, transfer_id, transfer_leg) VALUES (?, ?, ?, ?, ?::numeric, 'EUR', DATE '2026-12-10', ?, now(), ?, ?)",
+        transactionId,
+        owner.value(),
+        accountId,
+        type,
+        amount,
+        description,
+        transferId,
+        role);
   }
 
   @Test
@@ -703,6 +1235,8 @@ class FinancialCoreIntegrationTest {
           "SELECT COUNT(*) FROM financial_categories WHERE owner_id = ?", Integer.class, owner),
       jdbc.queryForObject(
           "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?", Integer.class, owner),
+      jdbc.queryForObject(
+          "SELECT COUNT(*) FROM financial_transfers WHERE owner_id = ?", Integer.class, owner),
       jdbc.queryForObject(
           "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ?", Integer.class, owner),
       jdbc.queryForObject(

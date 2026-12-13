@@ -1,7 +1,7 @@
 # Domain Model
 
 **Version:** 0.3 — proposed personal-finance domain  
-**Status:** Domain baseline; Phase 1 implements the initial account/category/transaction slice
+**Status:** Domain baseline; Phase 1 and the initial internal-transfer slice implement accounts, categories, transactions, and paired transfers
 
 ## 1. Design principles
 
@@ -25,12 +25,12 @@ Fields: id, owner_user_id, name, account_type, currency, opening_balance, opened
 Initial EUR monetary values use `BigDecimal` and PostgreSQL `NUMERIC`, normalized to scale 2 only when that conversion is exact. Non-zero precision beyond two fractional digits is rejected; no monetary value is silently rounded. Opening balances may be negative; posted transaction magnitudes must be positive. REST monetary values use JSON decimal strings without exponent notation, and responses use canonical strings with exactly two fractional digits.
 
 ### FinancialTransaction
-Fields: id, owner_user_id, account_id, transaction_type, amount, currency, occurred_at, booking_date, description, category_id, status, source, created_at, posted_at, optional reversal_of_id, optional idempotency_reference.
+Fields: id, owner_user_id, account_id, transaction_type, amount, currency, occurred_on, description, category_id, optional reversal_of_id and transfer_id, created_at.
 
-Types: INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, ADJUSTMENT. Recommended amount representation: positive magnitude plus explicit type; calculation maps type to signed effect. A posted transaction is immutable. Pending/import-preview records are not authoritative financial facts.
+Types: INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, REVERSAL. Amounts are positive magnitudes plus explicit type; calculation maps type to signed effect. A posted transaction is immutable. Each transfer leg references its transfer aggregate. Pending/import-preview records are not authoritative financial facts.
 
 ### Transfer
-Fields: id, owner_user_id, source_account_id, destination_account_id, amount, currency, status, timestamps. A transfer posts two linked transaction effects atomically. Both accounts must belong to the same user and use compatible currency semantics in MVP. Cross-currency transfers are out of MVP.
+Fields: id, owner_user_id, source_account_id, destination_account_id, amount, currency, occurred_on, description, created_at. A transfer is an internal bookkeeping record of a movement the user already performed outside NexoFinanti; it never initiates or verifies payment. It posts immediately as exactly two immutable transaction legs: TRANSFER_OUT from the source and TRANSFER_IN to the destination. Both legs share the transfer ID, owner, amount, EUR currency, date, and description. Source and destination are distinct accounts belonging to the same authenticated owner. Transfers are not income or expenses. Cross-currency transfers and paired transfer reversals are deferred.
 
 ### Category
 Fields: id, owner_user_id (nullable only for immutable system categories), name, kind, status, timestamps. Category kind constrains use (income/expense). Avoid global mutable categories that could leak user-specific metadata.
@@ -114,7 +114,7 @@ Java supplies only authorized, minimized, versioned input. Python returns a type
 - CHECK amount greater than zero for positive-magnitude representation.
 - Currency not null and validated against supported currencies.
 - Unique owner-scoped idempotency (owner_user_id, operation_scope, key).
-- Unique transfer leg per role and transfer.
+- Unique transfer leg per role and transfer; deferred PostgreSQL constraints ensure both matching legs exist at commit.
 - Unique reversal reference where policy permits one full reversal.
 - Date/status constraints for imports and sessions.
 - Indexes aligned to owner_user_id, account_id, occurred_at and reporting filters, verified with query plans.
@@ -122,7 +122,7 @@ Java supplies only authorized, minimized, versioned input. Python returns a type
 ## 10. Decisions required before schema freeze
 
 1. Credit-card liability and payment semantics.
-2. Cross-account transfer and currency policy.
+2. Credit-card liabilities and semantics. Internal transfers are same-owner, same-currency EUR bookkeeping pairs as accepted in ADR-0007; cross-currency transfer behavior is deferred.
 3. Savings-goal allocation/progress semantics.
 4. CSV formats, duplicate matching, and confirmation workflow.
 5. Partial adjustments remain deferred; the initial MVP's full-reversal-only policy is accepted in ADR-0002.

@@ -2,16 +2,17 @@
 
 **Personal Finance Intelligence & Protection Platform**
 
-> Product baseline: v0.3. Phase 1 Java financial core in progress; this repository state does not claim production readiness.
+> Product baseline: v0.3. The Java financial core and initial internal-transfer slice are implemented; this repository state does not claim production readiness.
 
-NexoFinanti helps individuals understand cash flow, plan financial goals, model future scenarios, and protect access to sensitive financial information. Java/PostgreSQL are the authoritative financial source of truth. This phase implements the first account and transaction API slice.
+NexoFinanti helps individuals understand cash flow, plan financial goals, model future scenarios, and protect access to sensitive financial information. Java/PostgreSQL are the authoritative financial source of truth. The current backend implements owner-scoped accounts, categories, income/expense transactions, and internal bookkeeping transfers.
 
-## Implemented in Phase 1
+## Implemented in the current slice
 
 - Java 21 / Spring Boot 4.2.0 backend in `backend/`.
 - PostgreSQL schema managed by Flyway.
 - Owner-scoped account and category APIs.
 - Income/expense posting with immutable transaction rows, user-owned category references, idempotency, and audit records.
+- Atomic internal bookkeeping transfers between same-owner EUR accounts, represented by paired immutable transaction legs. Transfers record movements already performed outside NexoFinanti and do not initiate payments.
 - PostgreSQL rejects ordinary UPDATE, DELETE, and TRUNCATE operations on audit events through Flyway-installed triggers.
 - Derived balances and transaction history with date filtering and deterministic pagination.
 - Unit, architecture, PostgreSQL, and HTTP security tests.
@@ -64,7 +65,7 @@ See [OpenAPI](docs/api/openapi.yaml). All routes require an authenticated actor 
 
 ## Not implemented in this phase
 
-Transfers, statement import, budgets, savings goals, correction endpoints, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment. The schema and balance projection preserve support for the accepted full-reversal policy, but no reversal endpoint is exposed in Phase 1.
+Statement import, budgets, savings goals, correction endpoints, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment. Cross-currency transfers and transfer reversals are deferred. The schema and balance projection preserve support for the accepted full-reversal policy, but no reversal endpoint is exposed.
 
 ## Product and architecture documentation
 

@@ -75,6 +75,8 @@ public class JdbcFinancialStore
                 SELECT a.opening_balance + COALESCE(SUM(CASE t.transaction_type
                     WHEN 'INCOME' THEN t.amount
                     WHEN 'EXPENSE' THEN -t.amount
+                    WHEN 'TRANSFER_IN' THEN t.amount
+                    WHEN 'TRANSFER_OUT' THEN -t.amount
                     WHEN 'REVERSAL' THEN CASE original.transaction_type
                         WHEN 'INCOME' THEN -t.amount WHEN 'EXPENSE' THEN t.amount ELSE 0 END
                     ELSE 0 END), 0)
@@ -94,8 +96,8 @@ public class JdbcFinancialStore
         """
                 INSERT INTO financial_transactions
                     (id, owner_id, account_id, transaction_type, amount, currency, occurred_on, description, category_id,
-                     reversal_of_id, correction_reason, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     reversal_of_id, correction_reason, transfer_id, transfer_leg, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
         transaction.id(),
         transaction.ownerId().value(),
@@ -108,6 +110,8 @@ public class JdbcFinancialStore
         transaction.categoryId(),
         transaction.reversalOfId(),
         transaction.correctionReason(),
+        transaction.transferId(),
+        transferLeg(transaction.type()),
         Timestamp.from(transaction.createdAt()));
   }
 
@@ -260,7 +264,16 @@ public class JdbcFinancialStore
         rs.getObject("category_id", UUID.class),
         rs.getObject("reversal_of_id", UUID.class),
         rs.getString("correction_reason"),
+        rs.getObject("transfer_id", UUID.class),
         rs.getTimestamp("created_at").toInstant());
+  }
+
+  private static String transferLeg(TransactionType type) {
+    return switch (type) {
+      case TRANSFER_OUT -> "OUT";
+      case TRANSFER_IN -> "IN";
+      default -> null;
+    };
   }
 
   private record Query(String sql, List<Object> parameters) {}

@@ -18,6 +18,7 @@ public record FinancialTransaction(
     UUID categoryId,
     UUID reversalOfId,
     String correctionReason,
+    UUID transferId,
     Instant createdAt) {
 
   public FinancialTransaction {
@@ -45,6 +46,14 @@ public record FinancialTransaction(
       }
     } else if (reversalOfId != null || correctionReason != null) {
       throw new IllegalArgumentException("Only reversals may reference a corrected transaction");
+    }
+    if ((type == TransactionType.TRANSFER_IN || type == TransactionType.TRANSFER_OUT)
+        != (transferId != null)) {
+      throw new IllegalArgumentException("Transfer legs must reference a transfer aggregate");
+    }
+    if ((type == TransactionType.TRANSFER_IN || type == TransactionType.TRANSFER_OUT)
+        && categoryId != null) {
+      throw new IllegalArgumentException("Transfer legs cannot have a category");
     }
   }
 }

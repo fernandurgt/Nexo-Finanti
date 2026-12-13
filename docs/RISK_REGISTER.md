@@ -19,10 +19,11 @@
 | R-15 | Manually entered or imported records are mistaken for bank-verified facts. | High | Label provenance in entry, import, and dashboard flows; do not imply bank verification in the MVP. |
 | R-16 | Privileged database access can alter or remove audit-event protection and historical records. | Critical | PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE. This is not tamper-proof storage; use a separately restricted database-owner/application-role model and validate privileged access controls before production. |
 | R-17 | Inconsistent decimal precision or implicit rounding changes financial values. | High | Enforce exact two-digit EUR normalization with no rounding in Java, JSON string validation at the API boundary, PostgreSQL scale checks, and unit/integration tests. |
+| R-18 | A partial or mismatched internal transfer corrupts balances or is mistaken for income/expense or payment execution. | Critical | Enforce one same-owner EUR transfer aggregate and matching immutable outbound/inbound legs in PostgreSQL, defer pair-completeness validation to commit, update balance signs, and test mismatch, duplicate, incomplete, reversal, and atomic rollback cases. Transfers only record external movements and never execute payments. |
 
 ## Current technical debt
 
-- Phase 1 includes an executable Java account/category/transaction API, Flyway PostgreSQL schema, CI verification, and local development configuration. The slice is not production-ready and does not cover the broader product scope.
+- The executable Java account/category/transaction and internal-transfer APIs, Flyway PostgreSQL schema, CI verification, and local development configuration cover an initial slice only. The product is not production-ready and does not cover the broader product scope.
 - Identity provider and account recovery policy are not selected.
 - Credit-card and multi-currency semantics remain open.
 - Savings-goal allocation remains undecided. Full reversal only is accepted for the initial MVP; partial corrections remain deferred and no reversal endpoint is implemented.

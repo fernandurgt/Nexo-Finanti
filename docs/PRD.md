@@ -35,7 +35,7 @@ The product provides information and planning tools. It does not execute or veri
 
 ## 4. MVP non-goals
 
-- Payment initiation, transfers of real money, custody, card issuing, or payment verification.
+- Payment initiation, movement of real money by NexoFinanti, custody, card issuing, or payment verification. Internal bookkeeping transfers record movements already completed outside the product; they do not execute or verify payments.
 - Open Banking / PSD2 account aggregation.
 - Investment execution, asset allocation recommendations, lending, credit scoring, tax filing, or regulated advice.
 - Shared household/group workspaces or native mobile applications.
@@ -47,7 +47,7 @@ The product provides information and planning tools. It does not execute or veri
 
 1. Register and establish a strong authentication method.
 2. Create a financial account with opening balance and currency.
-3. Record income, expense, or transfer entries.
+3. Record income and expenses, and record an internal bookkeeping transfer for a movement the user has already performed outside NexoFinanti.
 4. Review balances and cash-flow summaries derived from those entries.
 5. Import a statement, review parsing and duplicate candidates, and explicitly confirm it.
 6. Create a budget or savings goal.
@@ -86,7 +86,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 - Currency is explicit at account and transaction boundaries. Do not silently aggregate different currencies.
 - MVP begins with EUR. Multi-currency conversion is deferred until exchange-rate source, timestamp, precision, and valuation semantics are defined.
 - A transaction is an immutable financial fact after posting. Corrections use explicit reversal/adjustment records with actor, reason, and reference.
-- Transfers connect two accounts and must be represented atomically; they must not inflate income or expenses.
+- Internal bookkeeping transfers connect distinct accounts belonging to the authenticated user, in the same EUR currency, and are represented atomically as one transfer aggregate with paired immutable TRANSFER_OUT and TRANSFER_IN legs. They record an externally completed movement; they do not initiate or verify payment. Transfer legs must not inflate income or expenses. Cross-currency transfers and transfer reversals are deferred.
 - Account balance is derived from opening balance plus eligible transaction effects, or from a proven equivalent projection reconcilable to the ledger.
 - Budgets and goals are planning constructs, not duplicate transaction records.
 - Import preview must not mutate authoritative records. Confirmation is explicit and idempotent.
