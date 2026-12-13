@@ -17,7 +17,7 @@
 ## 2. Core entities
 
 ### User
-Identity-provider subject, normalized email reference where needed, account status, locale, reporting time zone, and created timestamp. Credential secrets should remain with the selected identity provider where possible.
+The current API derives its internal `ActorId` deterministically from the exact, case-sensitive issuer and subject (`iss`, `sub`) of a validated JWT using SHA-256 over length-prefixed UTF-8 values. Email, username, and display name are not ownership identifiers. This mapping is scoped to one configured trusted issuer and is not an identity-link record. Multi-provider linking, provider changes, and account migration require an explicit internal identity-link model and migration policy. Credential secrets remain with the identity provider; interactive login, recovery, and session lifecycle are not implemented in the API slice.
 
 ### FinancialAccount
 Fields: id, owner_user_id, name, account_type, currency, opening_balance, opened_on, status, timestamps. Candidate account types: CURRENT, SAVINGS, CASH, CREDIT_CARD. Credit-card semantics require a liability model decision before enabling. Opening balance is a baseline fact. Each account is owned by exactly one user in MVP.

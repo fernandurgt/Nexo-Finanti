@@ -2,7 +2,6 @@ package com.nexofinanti.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
@@ -43,6 +43,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(TestOidcSecurityConfiguration.class)
 class FinancialCoreIntegrationTest {
   @Container
   static final PostgreSQLContainer<?> POSTGRES =
@@ -527,7 +528,7 @@ class FinancialCoreIntegrationTest {
   void internalTransferPostsPairedLegsBalancesAndHistoryWithoutChangingConsolidatedBalance()
       throws Exception {
     String owner = "transfer-user-" + UUID.randomUUID();
-    ActorId actor = new ActorId(owner);
+    ActorId actor = TestJwtFactory.actor(owner);
     var source =
         accounts.create(
             actor,
@@ -555,7 +556,7 @@ class FinancialCoreIntegrationTest {
     String response =
         mvc.perform(
                 post("/api/v1/transfers")
-                    .with(user(owner))
+                    .header("Authorization", TestJwtFactory.authorization(owner))
                     .header("Idempotency-Key", key)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(body))
@@ -575,7 +576,7 @@ class FinancialCoreIntegrationTest {
 
     mvc.perform(
             post("/api/v1/transfers")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
@@ -583,7 +584,7 @@ class FinancialCoreIntegrationTest {
         .andExpect(jsonPath("$.transferId").value(transferId.toString()));
     mvc.perform(
             post("/api/v1/transfers")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body.replace("25.00", "26.00")))
@@ -610,11 +611,15 @@ class FinancialCoreIntegrationTest {
               assertThat(leg.type()).isEqualTo(TransactionType.TRANSFER_IN);
               assertThat(leg.transferId()).isEqualTo(transferId);
             });
-    mvc.perform(get("/api/v1/accounts/{id}/transactions", source.id()).with(user(owner)))
+    mvc.perform(
+            get("/api/v1/accounts/{id}/transactions", source.id())
+                .header("Authorization", TestJwtFactory.authorization(owner)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items[0].type").value("TRANSFER_OUT"))
         .andExpect(jsonPath("$.items[0].transferId").value(transferId.toString()));
-    mvc.perform(get("/api/v1/accounts/{id}/transactions", destination.id()).with(user(owner)))
+    mvc.perform(
+            get("/api/v1/accounts/{id}/transactions", destination.id())
+                .header("Authorization", TestJwtFactory.authorization(owner)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items[0].type").value("TRANSFER_IN"))
         .andExpect(jsonPath("$.items[0].transferId").value(transferId.toString()));
@@ -634,7 +639,7 @@ class FinancialCoreIntegrationTest {
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ? AND operation_scope = 'transfer.create' AND idempotency_key = ?",
                 Integer.class,
-                owner,
+                TestJwtFactory.actor(owner).value(),
                 key))
         .isEqualTo(1);
   }
@@ -642,7 +647,7 @@ class FinancialCoreIntegrationTest {
   @Test
   void transferAuthorizationAndAmountValidationRejectWithoutWrites() throws Exception {
     String owner = "transfer-boundary-" + UUID.randomUUID();
-    ActorId actor = new ActorId(owner);
+    ActorId actor = TestJwtFactory.actor(owner);
     var source =
         accounts.create(
             actor,
@@ -671,14 +676,14 @@ class FinancialCoreIntegrationTest {
 
     mvc.perform(
             post("/api/v1/transfers")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(transferJson(source.id(), source.id(), "1.00")))
         .andExpect(status().isBadRequest());
     mvc.perform(
             post("/api/v1/transfers")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(transferJson(source.id(), foreign.id(), "1.00")))
@@ -686,7 +691,7 @@ class FinancialCoreIntegrationTest {
     for (String amount : new String[] {"0", "-1", "1.001", "1e2"}) {
       mvc.perform(
               post("/api/v1/transfers")
-                  .with(user(owner))
+                  .header("Authorization", TestJwtFactory.authorization(owner))
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(transferJson(source.id(), destination.id(), amount)))
@@ -694,7 +699,7 @@ class FinancialCoreIntegrationTest {
     }
     mvc.perform(
             post("/api/v1/transfers")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -1065,6 +1070,24 @@ class FinancialCoreIntegrationTest {
   }
 
   @Test
+  void identicalSubjectFromDifferentIssuersHasSeparateOwnershipScope() {
+    var identity = new com.nexofinanti.core.identity.OidcActorIdentity();
+    ActorId issuerA = identity.from("https://issuer-a.example.test", "same-subject");
+    ActorId issuerB = identity.from("https://issuer-b.example.test", "same-subject");
+    var account =
+        accounts.create(
+            issuerA,
+            UUID.randomUUID().toString(),
+            "Issuer scoped",
+            "CURRENT",
+            CurrencyCode.EUR,
+            BigDecimal.ZERO);
+
+    assertThatThrownBy(() -> accounts.get(issuerB, account.id()))
+        .isInstanceOf(com.nexofinanti.core.shared.api.ResourceNotFoundException.class);
+  }
+
+  @Test
   void historyHasStablePaginationAndInclusiveDateFilters() {
     ActorId owner = new ActorId("history-user-" + UUID.randomUUID());
     var account =
@@ -1099,7 +1122,7 @@ class FinancialCoreIntegrationTest {
   void httpApiRequiresAuthenticationAndDoesNotTrustClientUserIdHeader() throws Exception {
     mvc.perform(get("/api/v1/accounts")).andExpect(status().isUnauthorized());
 
-    ActorId userB = new ActorId("http-user-b-" + UUID.randomUUID());
+    ActorId userB = TestJwtFactory.actor("http-user-b-" + UUID.randomUUID());
     var accountB =
         accounts.create(
             userB,
@@ -1109,9 +1132,19 @@ class FinancialCoreIntegrationTest {
             CurrencyCode.EUR,
             BigDecimal.ZERO);
     mvc.perform(
+            get("/api/v1/accounts")
+                .header("X-User-Id", userB.value())
+                .header(
+                    "Authorization",
+                    TestJwtFactory.authorization("http-user-a-" + UUID.randomUUID())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$").isEmpty());
+    mvc.perform(
             get("/api/v1/accounts/{id}", accountB.id())
                 .header("X-User-Id", userB.value())
-                .with(user("http-user-a-" + UUID.randomUUID())))
+                .header(
+                    "Authorization",
+                    TestJwtFactory.authorization("http-user-a-" + UUID.randomUUID())))
         .andExpect(status().isNotFound());
 
     mvc.perform(
@@ -1121,7 +1154,9 @@ class FinancialCoreIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"type\":\"INCOME\",\"amount\":\"10\",\"occurredOn\":\"2026-12-01\",\"description\":\"Unauthorized\"}")
-                .with(user("http-user-a-" + UUID.randomUUID())))
+                .header(
+                    "Authorization",
+                    TestJwtFactory.authorization("http-user-a-" + UUID.randomUUID())))
         .andExpect(status().isNotFound());
   }
 
@@ -1135,7 +1170,7 @@ class FinancialCoreIntegrationTest {
     String accountBody =
         mvc.perform(
                 post("/api/v1/accounts")
-                    .with(user(owner))
+                    .header("Authorization", TestJwtFactory.authorization(owner))
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(accountJson))
@@ -1154,13 +1189,15 @@ class FinancialCoreIntegrationTest {
                 """;
     mvc.perform(
             post("/api/v1/accounts/{id}/transactions", accountId)
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(transactionJson))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.amount").value("12.50"));
-    mvc.perform(get("/api/v1/accounts/{id}/balance", accountId).with(user(owner)))
+    mvc.perform(
+            get("/api/v1/accounts/{id}/balance", accountId)
+                .header("Authorization", TestJwtFactory.authorization(owner)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.amount").value("87.50"));
   }
@@ -1172,7 +1209,7 @@ class FinancialCoreIntegrationTest {
     String accountBody =
         mvc.perform(
                 post("/api/v1/accounts")
-                    .with(user(owner))
+                    .header("Authorization", TestJwtFactory.authorization(owner))
                     .header("Idempotency-Key", accountKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
@@ -1190,7 +1227,7 @@ class FinancialCoreIntegrationTest {
     String accountReplayBody =
         mvc.perform(
                 post("/api/v1/accounts")
-                    .with(user(owner))
+                    .header("Authorization", TestJwtFactory.authorization(owner))
                     .header("Idempotency-Key", accountKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
@@ -1207,7 +1244,7 @@ class FinancialCoreIntegrationTest {
     String transactionBody =
         mvc.perform(
                 post("/api/v1/accounts/{id}/transactions", accountId)
-                    .with(user(owner))
+                    .header("Authorization", TestJwtFactory.authorization(owner))
                     .header("Idempotency-Key", transactionKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
@@ -1224,7 +1261,7 @@ class FinancialCoreIntegrationTest {
     String replayedTransactionBody =
         mvc.perform(
                 post("/api/v1/accounts/{id}/transactions", accountId)
-                    .with(user(owner))
+                    .header("Authorization", TestJwtFactory.authorization(owner))
                     .header("Idempotency-Key", transactionKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
@@ -1238,13 +1275,15 @@ class FinancialCoreIntegrationTest {
     assertThat(replayedTransactionId.find()).isTrue();
     assertThat(UUID.fromString(replayedTransactionId.group(1))).isEqualTo(transactionId);
 
-    mvc.perform(get("/api/v1/accounts/{id}/balance", accountId).with(user(owner)))
+    mvc.perform(
+            get("/api/v1/accounts/{id}/balance", accountId)
+                .header("Authorization", TestJwtFactory.authorization(owner)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.amount").value("11.50"));
 
     mvc.perform(
             post("/api/v1/accounts")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -1259,7 +1298,7 @@ class FinancialCoreIntegrationTest {
     String owner = "invalid-money-user-" + UUID.randomUUID();
     var account =
         accounts.create(
-            new ActorId(owner),
+            TestJwtFactory.actor(owner),
             UUID.randomUUID().toString(),
             "Money validation",
             "CURRENT",
@@ -1274,7 +1313,7 @@ class FinancialCoreIntegrationTest {
         }) {
       mvc.perform(
               post("/api/v1/accounts")
-                  .with(user(owner))
+                  .header("Authorization", TestJwtFactory.authorization(owner))
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(invalidAccountBody))
@@ -1285,7 +1324,7 @@ class FinancialCoreIntegrationTest {
     for (String invalidTransactionAmount : new String[] {"1.00", "\"1.234\"", "\"-1.00\""}) {
       mvc.perform(
               post("/api/v1/accounts/{id}/transactions", account.id())
-                  .with(user(owner))
+                  .header("Authorization", TestJwtFactory.authorization(owner))
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(
@@ -1304,7 +1343,7 @@ class FinancialCoreIntegrationTest {
     String owner = "idempotency-header-user-" + UUID.randomUUID();
     var account =
         accounts.create(
-            new ActorId(owner),
+            TestJwtFactory.actor(owner),
             UUID.randomUUID().toString(),
             "Header test",
             "CURRENT",
@@ -1328,7 +1367,7 @@ class FinancialCoreIntegrationTest {
       for (String invalidKey : new String[] {null, "", "   ", "x".repeat(129)}) {
         var request =
             post(paths[endpoint])
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(bodies[endpoint]);
         if (invalidKey != null) {
@@ -1341,7 +1380,7 @@ class FinancialCoreIntegrationTest {
     assertThat(writeCounts(owner)).containsExactly(before);
     mvc.perform(
             post("/api/v1/categories")
-                .with(user(owner))
+                .header("Authorization", TestJwtFactory.authorization(owner))
                 .header("Idempotency-Key", "k".repeat(128))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(bodies[1]))
@@ -1350,24 +1389,36 @@ class FinancialCoreIntegrationTest {
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM financial_categories WHERE owner_id = ? AND name = 'Header Category'",
                 Integer.class,
-                owner))
+                TestJwtFactory.actor(owner).value()))
         .isEqualTo(1);
   }
 
   private int[] writeCounts(String owner) {
     return new int[] {
       jdbc.queryForObject(
-          "SELECT COUNT(*) FROM financial_accounts WHERE owner_id = ?", Integer.class, owner),
+          "SELECT COUNT(*) FROM financial_accounts WHERE owner_id = ?",
+          Integer.class,
+          TestJwtFactory.actor(owner).value()),
       jdbc.queryForObject(
-          "SELECT COUNT(*) FROM financial_categories WHERE owner_id = ?", Integer.class, owner),
+          "SELECT COUNT(*) FROM financial_categories WHERE owner_id = ?",
+          Integer.class,
+          TestJwtFactory.actor(owner).value()),
       jdbc.queryForObject(
-          "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?", Integer.class, owner),
+          "SELECT COUNT(*) FROM financial_transactions WHERE owner_id = ?",
+          Integer.class,
+          TestJwtFactory.actor(owner).value()),
       jdbc.queryForObject(
-          "SELECT COUNT(*) FROM financial_transfers WHERE owner_id = ?", Integer.class, owner),
+          "SELECT COUNT(*) FROM financial_transfers WHERE owner_id = ?",
+          Integer.class,
+          TestJwtFactory.actor(owner).value()),
       jdbc.queryForObject(
-          "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ?", Integer.class, owner),
+          "SELECT COUNT(*) FROM idempotency_records WHERE owner_id = ?",
+          Integer.class,
+          TestJwtFactory.actor(owner).value()),
       jdbc.queryForObject(
-          "SELECT COUNT(*) FROM audit_events WHERE owner_id = ?", Integer.class, owner)
+          "SELECT COUNT(*) FROM audit_events WHERE owner_id = ?",
+          Integer.class,
+          TestJwtFactory.actor(owner).value())
     };
   }
 
@@ -1375,7 +1426,7 @@ class FinancialCoreIntegrationTest {
   void accountTypeRequiresCodeSyntaxWithoutAssumingAnUnapprovedTypeList() throws Exception {
     mvc.perform(
             post("/api/v1/accounts")
-                .with(user("type-validation-user"))
+                .header("Authorization", TestJwtFactory.authorization("type-validation-user"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -1384,7 +1435,7 @@ class FinancialCoreIntegrationTest {
 
     mvc.perform(
             post("/api/v1/accounts")
-                .with(user("type-validation-user"))
+                .header("Authorization", TestJwtFactory.authorization("type-validation-user"))
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(

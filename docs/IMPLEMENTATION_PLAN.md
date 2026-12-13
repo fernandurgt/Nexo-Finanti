@@ -25,12 +25,15 @@
 
 ## Phase 2 — Security foundation
 
-- Integrate the selected identity provider or a security-reviewed identity implementation.
+- **Partial implementation:** the API accepts signed JWT access tokens from one deployment-configured HTTPS OIDC issuer, enforces an API-specific audience, and derives internal ownership from the exact validated issuer and subject. This is a resource-server boundary only; no provider or tenant has been selected or provisioned.
+- Complete the user-facing identity architecture and integrate/configure the selected identity provider.
 - Support passkeys/WebAuthn where feasible, MFA/recovery policy, session inventory and revocation.
 - Add rate limiting, abuse controls, security events, safe notifications, secret handling, and privacy-safe logs.
 - Test account recovery, session revocation, credential abuse, and access-control boundaries.
 
-**Exit gate:** threat-model mitigations mapped to tests or operational controls; no unsupported anti-invasion claims.
+**Status:** in progress. The JWT validation and issuer/subject actor-mapping slice has automated cryptographic Bearer-token tests. Passkeys, MFA/recovery, session lifecycle/revocation, abuse controls, provider configuration, privacy review, and external security review remain incomplete.
+
+**Exit gate:** threat-model mitigations mapped to tests or operational controls; no unsupported anti-invasion claims. This gate is not complete.
 
 ## Phase 3 — Financial workflows
 

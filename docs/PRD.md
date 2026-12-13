@@ -96,6 +96,8 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 
 ## 8. Security and privacy requirements
 
+The current Java API slice is a stateless OIDC JWT resource server: deployments configure one trusted HTTPS issuer and a distinct API audience, and the API derives ownership from the validated `(iss, sub)` pair. This validates API access tokens; it does not implement the user-facing login journey, provider/tenant provisioning, registration, passkeys, MFA, account recovery, refresh-token lifecycle, or session/device inventory and revocation. These remain product requirements and are not satisfied by the resource-server integration. Phase 2 and its security/privacy exit gates remain open.
+
 - Prefer passkeys/WebAuthn and phishing-resistant authentication; define MFA and secure recovery where required.
 - Use controlled session lifetime, refresh/session rotation, and CSRF protection where cookie-based sessions are used.
 - Provide session/device inventory and revocation where the identity architecture supports reliable revocation; device fingerprinting is never sole proof of identity.

@@ -35,10 +35,17 @@
 | Compromised Python service credential | Excessive internal data access | Narrow scopes, user/purpose binding, rotation, request auditing |
 | Sensitive data in telemetry | Privacy breach | Data minimization, allowlisted fields, redaction tests and retention |
 | Backup or secret exposure | Broad data compromise | Managed encryption, least privilege, recovery testing and key rotation |
+| Forged, expired, or misdirected JWT | Unauthorized API access or frontend ID-token accepted as API authorization | Spring Security JWT decoder with trusted OIDC/JWKS discovery, exact issuer, API-audience and timestamp validation; reject missing/blank identity claims |
+| Stolen bearer access token | Attacker acts as the token subject until expiry or provider revocation takes effect | TLS, short provider-controlled token lifetime and safe handling are required; this API has no token/session revocation inventory or refresh-token lifecycle |
+| Issuer or subject identity collision/mapping drift | Cross-provider users could be conflated or an account could become inaccessible | Derive owner from exact case-sensitive `(iss, sub)` using length-prefixed UTF-8 SHA-256; one configured issuer only; explicit identity-link model required before multi-provider linking or migration |
 
 ## 4. Security requirements
 
 - Authenticate every protected request and derive user identity from trusted authentication context.
+- The current API resource server trusts one configured HTTPS OIDC issuer. Spring Security discovers signing keys through issuer metadata/JWKS and validates signature, exact issuer, API audience, `exp`, `nbf`, and non-blank issuer/subject; no email, username, display name, or client identity header grants ownership.
+- The `(iss, sub)` SHA-256 actor mapping is deterministic and case-sensitive. It is scoped to the trusted issuer, not a user-account linking strategy. A separately reviewed identity-link model is needed for additional issuers or account migration.
+- Bearer-token validation does not provide interactive login, provider provisioning, account recovery, refresh-token storage, or session/device revocation. Token theft remains an exposure until token expiry or issuer-side action.
+- CSRF remains disabled only while this API uses stateless Bearer tokens and does not authenticate browser requests with cookies.
 - Authorize every resource access against the authenticated user; do not rely on obscurity of identifiers.
 - Use phishing-resistant authentication where practical and make recovery at least as strong as normal access.
 - Require explicit user confirmation before imported data changes financial records.

@@ -1,6 +1,5 @@
 package com.nexofinanti.core;
 
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -12,6 +11,8 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfiguration {
   @Bean
   SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    // CSRF is disabled only because this API authenticates with stateless Bearer tokens, never
+    // cookies.
     return http.csrf(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
@@ -19,11 +20,7 @@ public class SecurityConfiguration {
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
-        .exceptionHandling(
-            errors ->
-                errors.authenticationEntryPoint(
-                    (request, response, exception) ->
-                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
+        .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt -> {}))
         .build();
   }
 }

@@ -3,11 +3,13 @@ info:
   title: NexoFinanti Financial Core API
   version: 0.1.0
   description: >-
-    Account, category, transaction, and internal bookkeeping transfer API. Operations require an authenticated
-    actor supplied by the deployment's Spring Security integration. No client-supplied
-    user identifier grants ownership. An identity provider has not yet been selected.
+    Account, category, transaction, and internal bookkeeping transfer API. Protected operations require a signed
+    JWT access token from the configured OIDC issuer with the NexoFinanti API audience. Financial ownership is
+    derived from the validated issuer and subject. No client-supplied user identifier grants ownership.
 servers:
   - url: http://localhost:8080
+security:
+  - BearerAuth: []
 paths:
   /api/v1/accounts:
     get:
@@ -163,6 +165,11 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     AccountId:
       name: accountId
