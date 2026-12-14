@@ -35,7 +35,7 @@ The product provides information and planning tools. It does not execute or veri
 
 ## 4. MVP non-goals
 
-- Payment initiation, transfers of real money, custody, card issuing, or payment verification.
+- Payment initiation, movement of real money by NexoFinanti, custody, card issuing, or payment verification. Internal bookkeeping transfers record movements already completed outside the product; they do not execute or verify payments.
 - Open Banking / PSD2 account aggregation.
 - Investment execution, asset allocation recommendations, lending, credit scoring, tax filing, or regulated advice.
 - Shared household/group workspaces or native mobile applications.
@@ -47,7 +47,7 @@ The product provides information and planning tools. It does not execute or veri
 
 1. Register and establish a strong authentication method.
 2. Create a financial account with opening balance and currency.
-3. Record income, expense, or transfer entries.
+3. Record income and expenses, and record an internal bookkeeping transfer for a movement the user has already performed outside NexoFinanti.
 4. Review balances and cash-flow summaries derived from those entries.
 5. Import a statement, review parsing and duplicate candidates, and explicitly confirm it.
 6. Create a budget or savings goal.
@@ -82,10 +82,11 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 ## 7. Domain and financial rules
 
 - Store money as PostgreSQL NUMERIC and Java BigDecimal; never use binary floating-point for money.
+- The initial EUR contract has exactly two fractional digits. Normalize values representable at that scale without rounding; reject values with non-zero precision beyond two digits. REST request and response monetary values are decimal strings without exponent notation; responses always use two fractional digits.
 - Currency is explicit at account and transaction boundaries. Do not silently aggregate different currencies.
 - MVP begins with EUR. Multi-currency conversion is deferred until exchange-rate source, timestamp, precision, and valuation semantics are defined.
 - A transaction is an immutable financial fact after posting. Corrections use explicit reversal/adjustment records with actor, reason, and reference.
-- Transfers connect two accounts and must be represented atomically; they must not inflate income or expenses.
+- Internal bookkeeping transfers connect distinct accounts belonging to the authenticated user, in the same EUR currency, and are represented atomically as one transfer aggregate with paired immutable TRANSFER_OUT and TRANSFER_IN legs. They record an externally completed movement; they do not initiate or verify payment. Transfer legs must not inflate income or expenses. Cross-currency transfers and transfer reversals are deferred.
 - Account balance is derived from opening balance plus eligible transaction effects, or from a proven equivalent projection reconcilable to the ledger.
 - Budgets and goals are planning constructs, not duplicate transaction records.
 - Import preview must not mutate authoritative records. Confirmation is explicit and idempotent.
@@ -94,6 +95,8 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 - Time zones and date-only versus timestamp semantics must be explicit.
 
 ## 8. Security and privacy requirements
+
+The current Java API slice is a stateless OIDC JWT resource server: deployments configure one trusted HTTPS issuer and a distinct API audience, and the API derives ownership from the validated `(iss, sub)` pair. This validates API access tokens; it does not implement the user-facing login journey, provider/tenant provisioning, registration, passkeys, MFA, account recovery, refresh-token lifecycle, or session/device inventory and revocation. These remain product requirements and are not satisfied by the resource-server integration. Phase 2 and its security/privacy exit gates remain open.
 
 - Prefer passkeys/WebAuthn and phishing-resistant authentication; define MFA and secure recovery where required.
 - Use controlled session lifetime, refresh/session rotation, and CSRF protection where cookie-based sessions are used.
@@ -125,7 +128,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 - Financial writes and corresponding audit/idempotency records are atomic.
 - Concurrent writes cannot lose or duplicate accepted transactions.
 - Transfer debit and credit post atomically.
-- Calculations have deterministic tests and defined rounding rules.
+- Calculations have deterministic tests and explicitly defined rounding rules; posted EUR amounts are never silently rounded.
 
 ### Security
 - Authentication, object authorization, session lifecycle, import handling, and AI boundaries have negative tests.
@@ -161,7 +164,7 @@ Priorities describe a proposed delivery sequence, not implemented functionality.
 1. Is CSV import the first data-ingestion method, or should manual entry be the only first-slice input?
 2. Which account types are required initially: cash/current account/savings/credit card?
 3. Should credit-card liabilities be in the first domain slice or a later release?
-4. Which correction policy is required: full reversal only or partial adjustment?
+4. The initial MVP uses full reversal only, as accepted in ADR-0002. Partial adjustments remain deferred.
 5. What reporting timezone and locale behavior should launch support?
 6. Which identity provider or self-managed identity approach meets passkey, recovery, and session requirements?
 7. Which forecast method is appropriate after representative user data and evaluation criteria exist?

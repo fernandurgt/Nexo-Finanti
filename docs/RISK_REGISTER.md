@@ -17,14 +17,22 @@
 | R-13 | Product scope becomes too broad for a credible MVP. | High | Phase gates; prioritize core records, security, and cash-flow utility. |
 | R-14 | Product name conflicts with an existing mark/domain. | Medium | Verify availability before public launch or commercial positioning. |
 | R-15 | Manually entered or imported records are mistaken for bank-verified facts. | High | Label provenance in entry, import, and dashboard flows; do not imply bank verification in the MVP. |
+| R-16 | Privileged database access can alter or remove audit-event and financial-ledger protections and historical records. | Critical | PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE on audit events and financial ledger tables. This is not tamper-proof storage; a privileged database owner or superuser can alter or remove the triggers. Use a separately restricted database-owner/application-role model and validate privileged access controls before production. |
+| R-17 | Inconsistent decimal precision or implicit rounding changes financial values. | High | Enforce exact two-digit EUR normalization with no rounding in Java, JSON string validation at the API boundary, PostgreSQL scale checks, and unit/integration tests. |
+| R-18 | A partial or mismatched internal transfer corrupts balances or is mistaken for income/expense or payment execution. | Critical | Enforce one same-owner EUR transfer aggregate and matching immutable outbound/inbound legs in PostgreSQL, defer pair-completeness validation to commit, update balance signs, and test mismatch, duplicate, incomplete, reversal, and atomic rollback cases. Transfers only record external movements and never execute payments. |
+| R-19 | A stolen bearer access token is replayed before it expires or the issuer invalidates it. | Critical | The API validates signed tokens but does not manage refresh tokens, session inventory, or revocation. Require provider/deployment token-lifetime and TLS controls; implement and test session/revocation behavior before claiming full account-takeover mitigation. |
+| R-20 | Issuer misconfiguration or future multi-provider linking maps the wrong external identity to financial ownership. | Critical | Require one explicit HTTPS issuer and API audience; derive ActorId from exact `iss` + `sub`; test isolation. Keep additional issuers and account linking blocked until a reviewed identity-link model and migration plan exist. |
+| R-21 | An unintended application sharing the OIDC project audience calls the financial API. | High | Require `OIDC_ALLOWED_CLIENT_ID`; validate signed `client_id` and/or `azp` after token verification, requiring every present claim to match the one configured client. Continue to verify provider token issuance and application registration during deployment review. |
 
 ## Current technical debt
 
-- Repository is documentation-only; no executable service, schema, CI, or deployment artifacts exist.
-- Identity provider and account recovery policy are not selected.
+- The executable Java account/category/transaction and internal-transfer APIs, Flyway PostgreSQL schema, CI verification, and local development configuration cover an initial slice only. The product is not production-ready and does not cover the broader product scope.
+- The provider/tenant and account-recovery policy are not selected. A provider-neutral, single-issuer JWT resource-server boundary is implemented; it does not provision or integrate a provider tenant.
 - Credit-card and multi-currency semantics remain open.
-- Savings-goal allocation and transaction-correction policies need final decisions.
-- No formal threat model validation, privacy review, or external security assessment exists.
+- Savings-goal allocation remains undecided. Full reversal only is accepted for the initial MVP; partial corrections remain deferred and no reversal endpoint is implemented.
+- Interactive/production provider configuration, account recovery, passkeys/MFA, refresh-token and session/device lifecycle remain incomplete. A stolen bearer token has no application-managed revocation path. No external security review has been completed.
+- Audit-event triggers block ordinary UPDATE, DELETE, and TRUNCATE, but a privileged database owner or superuser can alter or remove them; separate restricted database-owner/application-role separation remains incomplete.
+- Threat model validation and privacy review remain incomplete.
 - No representative dataset, forecast evaluation, or performance baseline exists.
 - No market validation or usability evidence exists.
 

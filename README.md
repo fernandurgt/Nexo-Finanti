@@ -2,62 +2,81 @@
 
 **Personal Finance Intelligence & Protection Platform**
 
-> Product and architecture baseline — v0.3. Documentation only; implementation has not started.
+> Product baseline: v0.3. The Java financial core and initial internal-transfer slice are implemented; this repository state does not claim production readiness.
 
-NexoFinanti helps individuals understand cash flow, plan financial goals, model future scenarios, and protect access to sensitive financial information.
+NexoFinanti helps individuals understand cash flow, plan financial goals, model future scenarios, and protect access to sensitive financial information. Java/PostgreSQL are the authoritative financial source of truth. The current backend implements owner-scoped accounts, categories, income/expense transactions, and internal bookkeeping transfers.
 
-## Product differentiation
+## Implemented in the current slice
 
-- **Financial intelligence:** transparent cash-flow projections and deterministic what-if simulations.
-- **Security-centered experience:** phishing-resistant authentication, session/device controls, security signals, and auditable actions.
-- **Low-friction workflows:** statement import with review, assisted categorization, recurring-transaction detection, and natural-language exploration.
+- Java 21 / Spring Boot 4.2.0 backend in `backend/`.
+- PostgreSQL schema managed by Flyway.
+- Owner-scoped account and category APIs.
+- Income/expense posting with immutable transaction rows, user-owned category references, idempotency, and audit records.
+- Atomic internal bookkeeping transfers between same-owner EUR accounts, represented by paired immutable transaction legs. Transfers record movements already performed outside NexoFinanti and do not initiate payments.
+- PostgreSQL triggers reject ordinary UPDATE and DELETE operations on posted transactions and transfers, and reject TRUNCATE on both financial ledger tables.
+- PostgreSQL rejects ordinary UPDATE, DELETE, and TRUNCATE operations on audit events through Flyway-installed triggers.
+- Derived balances and transaction history with date filtering and deterministic pagination.
+- Unit, architecture, PostgreSQL, and HTTP security tests.
 
-The product is an informational planning tool. It does not execute payments, custody funds, connect to banks in the MVP, provide investment recommendations, or guarantee fraud prevention.
+The API is a stateless Spring Security OAuth2 Resource Server. Every route requires a signed JWT access token from one explicitly configured OIDC issuer. Configure `OIDC_ISSUER_URI`, `OIDC_AUDIENCE`, and `OIDC_ALLOWED_CLIENT_ID`; startup fails closed if any is missing, and the issuer must use HTTPS. Spring Security discovers signing keys from the issuer's OIDC/JWKS metadata and validates signature, exact issuer, API audience, expiration, not-before, issuer/subject identity, and the authorized client claims. The API audience is a resource identifier and must differ from the frontend OIDC client ID. Because several applications can share a project audience, `aud` alone does not identify which client called the API. At least one of the signed JWT claims `client_id` or `azp` must be present and equal the single configured allowed client ID; when both are present both must match. Email, username, request headers, and display names do not grant ownership. Financial ownership uses a deterministic SHA-256 identifier derived from the exact validated issuer and subject. No provider or tenant is selected or configured in this repository. This server integration does not provide interactive login, registration, passkeys, MFA, account recovery, refresh-token handling, or session/device revocation. No external security review has been completed.
 
-## Product pillars
+For local development, set `OIDC_ISSUER_URI` to an HTTPS issuer that supports OIDC discovery/JWKS, `OIDC_AUDIENCE` to the API's configured resource audience, and `OIDC_ALLOWED_CLIENT_ID` to the one authorized application client ID before starting the backend. `.env.example` contains placeholders only. Do not put access tokens or provider secrets in this repository.
 
-1. **Personal finance core:** accounts, opening balances, income, expenses, transfers, and categories.
-2. **Planning:** budgets, savings goals, recurring commitments, and scenario comparisons.
-3. **Financial intelligence:** explainable analytics and forecasts computed from authorized data.
-4. **Security center:** passkeys, MFA/recovery policy, session inventory and revocation, and security notifications.
-5. **AI assistant:** read-only natural-language access to approved analytics. The LLM is not the financial calculation engine or transaction authority.
+Audit-event and financial-ledger triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations on their protected tables, but they do not make the records tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
 
-## Architecture direction
+EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two fractional digits. REST money values are decimal strings, normalized to two digits without rounding; values with non-zero precision beyond two digits and numeric JSON tokens are rejected. The final supported account-type set still requires a product decision; credit-card liability semantics are not implemented. Do not use this state for production financial data.
 
-- Java 21 + Spring Boot: authoritative financial API and domain rules.
-- PostgreSQL + Flyway: transactional persistence, integrity constraints, and migrations.
-- Python + FastAPI: separately deployable analytics and forecasting service.
-- React + TypeScript: product interface.
-- Versioned APIs and explicit service contracts.
-- Transactional outbox when committed state must trigger reliable asynchronous work.
-- Kafka, Redis, Kubernetes, and further service extraction only when measurable needs justify their operational cost.
+## Requirements
 
-Java/PostgreSQL remain the source of truth. Python computes from authorized, minimized snapshots. AI explains approved results and cannot mutate financial records.
+- JDK 21.
+- Docker Desktop or a Docker-compatible daemon for PostgreSQL and Testcontainers integration tests.
+- Maven Wrapper is included; no system Maven is needed after Java is installed.
 
-## Repository status
+## Local PostgreSQL
 
-This repository currently contains product and architecture documentation only. No application code, database migrations, CI pipeline, threat-model validation, or performance benchmark is claimed to exist.
+1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `DB_PASSWORD` to the same local-only secret.
+2. Start PostgreSQL from the repository root:
 
-## Documentation
+   ```powershell
+   docker compose --env-file .env -f infra/local/compose.yaml up -d
+   ```
 
-- [Product Requirements](docs/PRD.md)
-- [Domain Model](docs/domain/DOMAIN_MODEL.md)
-- [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
-- [Risk Register](docs/RISK_REGISTER.md)
-- [Threat Model](docs/THREAT_MODEL.md)
-- [Architecture Decisions](docs/architecture/)
+3. In PowerShell, set the backend connection values to match `.env`, then run from `backend/`. Flyway applies migrations at startup.
 
-## Engineering principles
+   ```powershell
+   $env:DB_URL = "jdbc:postgresql://localhost:5432/nexofinanti"
+   $env:DB_USERNAME = "nexofinanti_dev"
+   $env:DB_PASSWORD = "<the same local-only password used by PostgreSQL>"
+   $env:OIDC_ISSUER_URI = "<configured HTTPS issuer>"
+   $env:OIDC_AUDIENCE = "<API resource audience>"
+   $env:OIDC_ALLOWED_CLIENT_ID = "<authorized application client ID>"
+   .\mvnw.cmd spring-boot:run
+   ```
 
-- Correctness before throughput claims.
-- Money uses decimal arithmetic and explicit currency.
-- Financial state changes are auditable and protected by database constraints.
-- Authorization is enforced on every object access; identifiers never grant access.
-- Analytics and AI cannot mutate the financial source of truth.
-- Measure bottlenecks before optimizing or distributing components.
-- Publish benchmark methodology and limitations with every performance claim.
-- Never commit credentials, personal financial data, or production secrets.
+On Windows PowerShell, load the variables explicitly before starting the process; do not commit `.env`.
 
-## Scope boundary
+## Build and tests
 
-The MVP uses user-entered or imported data. NexoFinanti is not a bank, payment processor, broker, accounting/tax adviser, or investment adviser. Any future regulated integration requires a separate legal, security, provider, and product assessment.
+From `backend/`:
+
+```powershell
+.\mvnw.cmd verify
+```
+
+The test suite uses PostgreSQL Testcontainers. If Docker is unavailable, those integration tests are skipped and PostgreSQL behavior has not been validated; H2 is not used as a substitute.
+
+## API contract
+
+See [OpenAPI](docs/api/openapi.yaml). All routes require an authenticated actor from the deployment's Spring Security integration.
+
+## Not implemented in this phase
+
+Statement import, budgets, savings goals, correction endpoints, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment. Cross-currency transfers and transfer reversals are deferred. The schema and balance projection preserve support for the accepted full-reversal policy, but no reversal endpoint is exposed.
+
+## Product and architecture documentation
+
+- [PRD](docs/PRD.md)
+- [Domain model](docs/domain/DOMAIN_MODEL.md)
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Architecture decisions](docs/architecture/)

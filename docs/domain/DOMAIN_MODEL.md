@@ -1,7 +1,7 @@
 # Domain Model
 
 **Version:** 0.3 — proposed personal-finance domain  
-**Status:** Initial review baseline; not implemented
+**Status:** Domain baseline; Phase 1 and the initial internal-transfer slice implement accounts, categories, transactions, and paired transfers
 
 ## 1. Design principles
 
@@ -17,18 +17,20 @@
 ## 2. Core entities
 
 ### User
-Identity-provider subject, normalized email reference where needed, account status, locale, reporting time zone, and created timestamp. Credential secrets should remain with the selected identity provider where possible.
+The current API derives its internal `ActorId` deterministically from the exact, case-sensitive issuer and subject (`iss`, `sub`) of a validated JWT using SHA-256 over length-prefixed UTF-8 values. Email, username, and display name are not ownership identifiers. This mapping is scoped to one configured trusted issuer and is not an identity-link record. Multi-provider linking, provider changes, and account migration require an explicit internal identity-link model and migration policy. Credential secrets remain with the identity provider; interactive login, recovery, and session lifecycle are not implemented in the API slice.
 
 ### FinancialAccount
 Fields: id, owner_user_id, name, account_type, currency, opening_balance, opened_on, status, timestamps. Candidate account types: CURRENT, SAVINGS, CASH, CREDIT_CARD. Credit-card semantics require a liability model decision before enabling. Opening balance is a baseline fact. Each account is owned by exactly one user in MVP.
 
-### FinancialTransaction
-Fields: id, owner_user_id, account_id, transaction_type, amount, currency, occurred_at, booking_date, description, category_id, status, source, created_at, posted_at, optional reversal_of_id, optional idempotency_reference.
+Initial EUR monetary values use `BigDecimal` and PostgreSQL `NUMERIC`, normalized to scale 2 only when that conversion is exact. Non-zero precision beyond two fractional digits is rejected; no monetary value is silently rounded. Opening balances may be negative; posted transaction magnitudes must be positive. REST monetary values use JSON decimal strings without exponent notation, and responses use canonical strings with exactly two fractional digits.
 
-Types: INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, ADJUSTMENT. Recommended amount representation: positive magnitude plus explicit type; calculation maps type to signed effect. A posted transaction is immutable. Pending/import-preview records are not authoritative financial facts.
+### FinancialTransaction
+Fields: id, owner_user_id, account_id, transaction_type, amount, currency, occurred_on, description, category_id, optional reversal_of_id and transfer_id, created_at.
+
+Types: INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, REVERSAL. Amounts are positive magnitudes plus explicit type; calculation maps type to signed effect. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations on posted transactions. These triggers are not tamper-proof: a privileged database owner or superuser can alter or remove them; restricted database-owner/application-role separation remains a production requirement. Each transfer leg references its transfer aggregate. Pending/import-preview records are not authoritative financial facts.
 
 ### Transfer
-Fields: id, owner_user_id, source_account_id, destination_account_id, amount, currency, status, timestamps. A transfer posts two linked transaction effects atomically. Both accounts must belong to the same user and use compatible currency semantics in MVP. Cross-currency transfers are out of MVP.
+Fields: id, owner_user_id, source_account_id, destination_account_id, amount, currency, occurred_on, description, created_at. A transfer is an internal bookkeeping record of a movement the user already performed outside NexoFinanti; it never initiates or verifies payment. It posts immediately as exactly two immutable transaction legs: TRANSFER_OUT from the source and TRANSFER_IN to the destination. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations on transfer aggregates. Both legs share the transfer ID, owner, amount, EUR currency, date, and description. Source and destination are distinct accounts belonging to the same authenticated owner. Transfers are not income or expenses. Cross-currency transfers and paired transfer reversals are deferred.
 
 ### Category
 Fields: id, owner_user_id (nullable only for immutable system categories), name, kind, status, timestamps. Category kind constrains use (income/expense). Avoid global mutable categories that could leak user-specific metadata.
@@ -43,7 +45,7 @@ Fields: id, owner_user_id, name, target_amount, currency, target_date, status, t
 Fields: id, owner_user_id, operation_scope, key, request_fingerprint, response_reference, created_at, expires_at. Uniqueness is scoped to owner and operation. Same key/same payload replays the original outcome; same key/different payload conflicts. Retention and replay window must be documented.
 
 ### AuditEvent
-Fields: id, owner_user_id, optional actor_subject, event_type, resource_type, resource_id, occurred_at, correlation_id, allowlisted metadata. Store only what is required for accountability; never log credentials, access tokens, full bank statement rows, or raw LLM prompts by default.
+Fields: id, owner_user_id, optional actor_subject, event_type, resource_type, resource_id, occurred_at, correlation_id, allowlisted metadata. Store only what is required for accountability; never log credentials, access tokens, full bank statement rows, or raw LLM prompts by default. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations. These controls are not tamper-proof storage: a privileged database owner or superuser can alter or remove the triggers. A restricted database-owner/application-role model remains a production requirement.
 
 ### SecuritySession (logical model)
 Session/device record or identity-provider reference, user_id, provider/session reference, created/last_seen/expiry/revocation timestamps, safe device label, risk signals. If session control is delegated to an identity provider, NexoFinanti stores only supported references and state required by the UI.
@@ -79,10 +81,11 @@ For a transfer between accounts, source debit and destination credit commit atom
 ## 5. Corrections
 
 - Posted transaction facts are never silently edited or deleted.
-- A correction creates a linked reversal/adjustment with actor, reason, timestamp, and audit event.
-- Initial implementation supports full reversal only unless a partial-adjustment invariant is explicitly designed and tested.
-- A transaction must not be reversed more than once unless a later correction chain is explicitly modeled.
-- Authorization verifies ownership of the original transaction and destination account.
+- The accepted initial MVP policy is full reversal only; partial adjustments remain deferred and no reversal endpoint is implemented.
+- A future reversal must reference the original, preserve the same owner/account/currency and exact amount, and create the opposite financial effect.
+- At most one full reversal is allowed per original. Reversals cannot be reversed and arbitrary correction chains are prohibited.
+- The reversal records actor, timestamp, and reason. Reversal, audit, and idempotency records commit atomically.
+- Authorization verifies ownership of the original transaction. Before writes are enabled, database enforcement and PostgreSQL concurrency tests must cover lineage, amount, uniqueness, authorization, balance reconciliation, and atomic rollback.
 
 ## 6. Authorization
 
@@ -111,7 +114,7 @@ Java supplies only authorized, minimized, versioned input. Python returns a type
 - CHECK amount greater than zero for positive-magnitude representation.
 - Currency not null and validated against supported currencies.
 - Unique owner-scoped idempotency (owner_user_id, operation_scope, key).
-- Unique transfer leg per role and transfer.
+- Unique transfer leg per role and transfer; deferred PostgreSQL constraints ensure both matching legs exist at commit.
 - Unique reversal reference where policy permits one full reversal.
 - Date/status constraints for imports and sessions.
 - Indexes aligned to owner_user_id, account_id, occurred_at and reporting filters, verified with query plans.
@@ -119,9 +122,9 @@ Java supplies only authorized, minimized, versioned input. Python returns a type
 ## 10. Decisions required before schema freeze
 
 1. Credit-card liability and payment semantics.
-2. Cross-account transfer and currency policy.
+2. Credit-card liabilities and semantics. Internal transfers are same-owner, same-currency EUR bookkeeping pairs as accepted in ADR-0007; cross-currency transfer behavior is deferred.
 3. Savings-goal allocation/progress semantics.
 4. CSV formats, duplicate matching, and confirmation workflow.
-5. Partial versus full corrections.
+5. Partial adjustments remain deferred; the initial MVP's full-reversal-only policy is accepted in ADR-0002.
 6. Identity provider, passkey recovery, and session ownership.
 7. Forecast methodology, uncertainty representation, and evaluation dataset.
