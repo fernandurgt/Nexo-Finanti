@@ -18,9 +18,9 @@ NexoFinanti helps individuals understand cash flow, plan financial goals, model 
 - Derived balances and transaction history with date filtering and deterministic pagination.
 - Unit, architecture, PostgreSQL, and HTTP security tests.
 
-The API is a stateless Spring Security OAuth2 Resource Server. Every route requires a signed JWT access token from one explicitly configured OIDC issuer. Configure `OIDC_ISSUER_URI` and `OIDC_AUDIENCE`; startup fails closed if either is missing, and the issuer must use HTTPS. Spring Security discovers signing keys from the issuer's OIDC/JWKS metadata and validates signature, exact issuer, API audience, expiration, not-before, and issuer/subject identity. The API audience is a resource identifier and must differ from the frontend OIDC client ID. Financial ownership uses a deterministic SHA-256 identifier derived from the exact validated issuer and subject; email, username, request headers, and display names do not grant ownership. No provider or tenant is selected or configured in this repository. This server integration does not provide interactive login, registration, passkeys, MFA, account recovery, refresh-token handling, or session/device revocation. No external security review has been completed.
+The API is a stateless Spring Security OAuth2 Resource Server. Every route requires a signed JWT access token from one explicitly configured OIDC issuer. Configure `OIDC_ISSUER_URI`, `OIDC_AUDIENCE`, and `OIDC_ALLOWED_CLIENT_ID`; startup fails closed if any is missing, and the issuer must use HTTPS. Spring Security discovers signing keys from the issuer's OIDC/JWKS metadata and validates signature, exact issuer, API audience, expiration, not-before, issuer/subject identity, and the authorized client claims. The API audience is a resource identifier and must differ from the frontend OIDC client ID. Because several applications can share a project audience, `aud` alone does not identify which client called the API. At least one of the signed JWT claims `client_id` or `azp` must be present and equal the single configured allowed client ID; when both are present both must match. Email, username, request headers, and display names do not grant ownership. Financial ownership uses a deterministic SHA-256 identifier derived from the exact validated issuer and subject. No provider or tenant is selected or configured in this repository. This server integration does not provide interactive login, registration, passkeys, MFA, account recovery, refresh-token handling, or session/device revocation. No external security review has been completed.
 
-For local development, set `OIDC_ISSUER_URI` to an HTTPS issuer that supports OIDC discovery/JWKS and `OIDC_AUDIENCE` to the API's configured resource audience before starting the backend. `.env.example` contains placeholders only. Do not put access tokens or provider secrets in this repository.
+For local development, set `OIDC_ISSUER_URI` to an HTTPS issuer that supports OIDC discovery/JWKS, `OIDC_AUDIENCE` to the API's configured resource audience, and `OIDC_ALLOWED_CLIENT_ID` to the one authorized application client ID before starting the backend. `.env.example` contains placeholders only. Do not put access tokens or provider secrets in this repository.
 
 Audit-event and financial-ledger triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations on their protected tables, but they do not make the records tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
 
@@ -47,6 +47,9 @@ EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two frac
    $env:DB_URL = "jdbc:postgresql://localhost:5432/nexofinanti"
    $env:DB_USERNAME = "nexofinanti_dev"
    $env:DB_PASSWORD = "<the same local-only password used by PostgreSQL>"
+   $env:OIDC_ISSUER_URI = "<configured HTTPS issuer>"
+   $env:OIDC_AUDIENCE = "<API resource audience>"
+   $env:OIDC_ALLOWED_CLIENT_ID = "<authorized application client ID>"
    .\mvnw.cmd spring-boot:run
    ```
 

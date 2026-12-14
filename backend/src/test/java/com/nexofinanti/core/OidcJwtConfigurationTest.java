@@ -9,17 +9,30 @@ class OidcJwtConfigurationTest {
 
   @Test
   void missingIssuerOrAudienceFailsClosed() {
-    assertThatThrownBy(() -> configuration.jwtDecoder("", TestJwtFactory.AUDIENCE))
+    assertThatThrownBy(
+            () ->
+                configuration.jwtDecoder(
+                    "", TestJwtFactory.AUDIENCE, TestJwtFactory.ALLOWED_CLIENT_ID))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("must be configured");
-    assertThatThrownBy(() -> configuration.jwtDecoder(TestJwtFactory.ISSUER, " "))
+    assertThatThrownBy(
+            () ->
+                configuration.jwtDecoder(
+                    TestJwtFactory.ISSUER, " ", TestJwtFactory.ALLOWED_CLIENT_ID))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("must be configured");
+    assertThatThrownBy(
+            () -> configuration.jwtDecoder(TestJwtFactory.ISSUER, TestJwtFactory.AUDIENCE, " "))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("OIDC_ALLOWED_CLIENT_ID");
   }
 
   @Test
   void productionIssuerRequiresHttpsBeforeAnyNetworkDiscovery() {
-    assertThatThrownBy(() -> configuration.jwtDecoder("http://issuer.example.test", "api"))
+    assertThatThrownBy(
+            () ->
+                configuration.jwtDecoder(
+                    "http://issuer.example.test", "api", TestJwtFactory.ALLOWED_CLIENT_ID))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("HTTPS");
   }

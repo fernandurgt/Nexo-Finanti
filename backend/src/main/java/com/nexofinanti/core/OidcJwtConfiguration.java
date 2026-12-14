@@ -22,9 +22,12 @@ public class OidcJwtConfiguration {
   @Bean
   @ConditionalOnMissingBean(JwtDecoder.class)
   JwtDecoder jwtDecoder(
-      @Value("${OIDC_ISSUER_URI:}") String issuer, @Value("${OIDC_AUDIENCE:}") String audience) {
-    if (issuer.isBlank() || audience.isBlank()) {
-      throw new IllegalStateException("OIDC_ISSUER_URI and OIDC_AUDIENCE must be configured");
+      @Value("${OIDC_ISSUER_URI:}") String issuer,
+      @Value("${OIDC_AUDIENCE:}") String audience,
+      @Value("${OIDC_ALLOWED_CLIENT_ID:}") String allowedClientId) {
+    if (issuer.isBlank() || audience.isBlank() || allowedClientId.isBlank()) {
+      throw new IllegalStateException(
+          "OIDC_ISSUER_URI, OIDC_AUDIENCE, and OIDC_ALLOWED_CLIENT_ID must be configured");
     }
     URI issuerUri;
     try {
@@ -50,8 +53,40 @@ public class OidcJwtConfiguration {
         jwt -> validateIdentity(jwt.getIssuer(), jwt.getSubject());
     decoder.setJwtValidator(
         new DelegatingOAuth2TokenValidator<>(
-            JwtValidators.createDefaultWithIssuer(issuer), audienceValidator, identityValidator));
+            JwtValidators.createDefaultWithIssuer(issuer),
+            audienceValidator,
+            identityValidator,
+            allowedClientValidator(allowedClientId)));
     return decoder;
+  }
+
+  static OAuth2TokenValidator<Jwt> allowedClientValidator(String allowedClientId) {
+    if (allowedClientId == null || allowedClientId.isBlank()) {
+      throw new IllegalStateException("OIDC_ALLOWED_CLIENT_ID must be configured");
+    }
+    return jwt -> {
+      Object rawClientId = jwt.getClaims().get("client_id");
+      Object rawAuthorizedParty = jwt.getClaims().get("azp");
+      if ((rawClientId != null && !(rawClientId instanceof String))
+          || (rawAuthorizedParty != null && !(rawAuthorizedParty instanceof String))) {
+        return invalidClient();
+      }
+      String clientId = (String) rawClientId;
+      String authorizedParty = (String) rawAuthorizedParty;
+      if ((clientId != null && clientId.isBlank())
+          || (authorizedParty != null && authorizedParty.isBlank())
+          || (clientId == null && authorizedParty == null)
+          || (clientId != null && !allowedClientId.equals(clientId))
+          || (authorizedParty != null && !allowedClientId.equals(authorizedParty))) {
+        return invalidClient();
+      }
+      return OAuth2TokenValidatorResult.success();
+    };
+  }
+
+  private static OAuth2TokenValidatorResult invalidClient() {
+    return OAuth2TokenValidatorResult.failure(
+        new OAuth2Error("invalid_token", "Token client is missing or not allowed", null));
   }
 
   private OAuth2TokenValidatorResult validateIdentity(URL issuer, String subject) {

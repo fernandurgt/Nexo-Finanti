@@ -16,6 +16,7 @@ import com.nexofinanti.core.identity.CurrentActor;
 import com.nexofinanti.core.shared.api.ApiExceptionHandler;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -139,6 +140,39 @@ class AccountControllerSecurityTest {
             now.minusSeconds(1),
             now.plusSeconds(300),
             null));
+  }
+
+  @Test
+  void onlyTheConfiguredOidcClientMayCallTheApi() throws Exception {
+    when(currentActor.requireActor()).thenReturn(new ActorId("trusted-subject"));
+    when(accounts.list(new ActorId("trusted-subject"))).thenReturn(List.of());
+
+    assertAuthorizedClientClaims(Map.of("client_id", TestJwtFactory.ALLOWED_CLIENT_ID));
+    assertAuthorizedClientClaims(Map.of("azp", TestJwtFactory.ALLOWED_CLIENT_ID));
+    assertAuthorizedClientClaims(
+        Map.of(
+            "client_id", TestJwtFactory.ALLOWED_CLIENT_ID,
+            "azp", TestJwtFactory.ALLOWED_CLIENT_ID));
+
+    assertUnauthorizedClientClaims(Map.of());
+    assertUnauthorizedClientClaims(Map.of("client_id", "another-application"));
+    assertUnauthorizedClientClaims(Map.of("azp", "another-application"));
+    assertUnauthorizedClientClaims(
+        Map.of("client_id", TestJwtFactory.ALLOWED_CLIENT_ID, "azp", "another-application"));
+    assertUnauthorizedClientClaims(Map.of("client_id", " "));
+    assertUnauthorizedClientClaims(Map.of("azp", " "));
+  }
+
+  private void assertAuthorizedClientClaims(Map<String, Object> clientClaims) throws Exception {
+    mvc.perform(
+            get("/api/v1/accounts")
+                .header(
+                    "Authorization", TestJwtFactory.authorization("trusted-subject", clientClaims)))
+        .andExpect(status().isOk());
+  }
+
+  private void assertUnauthorizedClientClaims(Map<String, Object> clientClaims) throws Exception {
+    assertUnauthorized(TestJwtFactory.authorization("trusted-subject", clientClaims).substring(7));
   }
 
   private void assertUnauthorized(String token) throws Exception {

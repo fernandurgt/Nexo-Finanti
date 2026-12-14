@@ -15,6 +15,7 @@ import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -33,6 +34,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 public final class TestJwtFactory {
   public static final String ISSUER = "https://issuer.example.test";
   public static final String AUDIENCE = "nexofinanti-api";
+  public static final String ALLOWED_CLIENT_ID = "test-allowed-client";
   private static final KeyPair KEY_PAIR = generateKeyPair();
   private static final JwtEncoder ENCODER = createEncoder();
 
@@ -57,7 +59,10 @@ public final class TestJwtFactory {
                     new OAuth2Error("invalid_token", "Issuer and subject required", null));
     decoder.setJwtValidator(
         new DelegatingOAuth2TokenValidator<>(
-            JwtValidators.createDefaultWithIssuer(ISSUER), audience, identity));
+            JwtValidators.createDefaultWithIssuer(ISSUER),
+            audience,
+            identity,
+            OidcJwtConfiguration.allowedClientValidator(ALLOWED_CLIENT_ID)));
     return decoder;
   }
 
@@ -66,6 +71,10 @@ public final class TestJwtFactory {
   }
 
   public static String authorization(String subject) {
+    return authorization(subject, Map.of("client_id", ALLOWED_CLIENT_ID));
+  }
+
+  public static String authorization(String subject, Map<String, Object> clientClaims) {
     return "Bearer "
         + token(
             ISSUER,
@@ -73,7 +82,8 @@ public final class TestJwtFactory {
             List.of(AUDIENCE),
             Instant.now().minusSeconds(1),
             Instant.now().plusSeconds(300),
-            null);
+            null,
+            clientClaims);
   }
 
   public static String token(
@@ -83,6 +93,24 @@ public final class TestJwtFactory {
       Instant notBefore,
       Instant expiresAt,
       KeyPair signingKey) {
+    return token(
+        issuer,
+        subject,
+        audiences,
+        notBefore,
+        expiresAt,
+        signingKey,
+        Map.of("client_id", ALLOWED_CLIENT_ID));
+  }
+
+  public static String token(
+      String issuer,
+      String subject,
+      List<String> audiences,
+      Instant notBefore,
+      Instant expiresAt,
+      KeyPair signingKey,
+      Map<String, Object> clientClaims) {
     KeyPair pair = signingKey == null ? KEY_PAIR : signingKey;
     JwtClaimsSet.Builder claims =
         JwtClaimsSet.builder()
@@ -96,6 +124,7 @@ public final class TestJwtFactory {
     if (subject != null) claims.subject(subject);
     if (notBefore != null) claims.notBefore(notBefore);
     claims.claim("email", "ignored@example.test").claim("preferred_username", "ignored-user");
+    clientClaims.forEach(claims::claim);
     if (pair != KEY_PAIR) return signedWith(pair, claims.build());
     return ENCODER
         .encode(
