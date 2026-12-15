@@ -29,6 +29,10 @@ public class OidcJwtConfiguration {
       throw new IllegalStateException(
           "OIDC_ISSUER_URI, OIDC_AUDIENCE, and OIDC_ALLOWED_CLIENT_ID must be configured");
     }
+    if (audience.equals(allowedClientId)) {
+      throw new IllegalStateException("OIDC_AUDIENCE must differ from OIDC_ALLOWED_CLIENT_ID");
+    }
+
     URI issuerUri;
     try {
       issuerUri = URI.create(issuer);

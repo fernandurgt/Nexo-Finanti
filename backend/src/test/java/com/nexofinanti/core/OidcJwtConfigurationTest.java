@@ -36,4 +36,14 @@ class OidcJwtConfigurationTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("HTTPS");
   }
+
+  @Test
+  void apiAudienceMustDifferFromAllowedClientBeforeIssuerDiscovery() {
+    assertThatThrownBy(
+            () ->
+                configuration.jwtDecoder(
+                    TestJwtFactory.ISSUER, TestJwtFactory.AUDIENCE, TestJwtFactory.AUDIENCE))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("OIDC_AUDIENCE must differ from OIDC_ALLOWED_CLIENT_ID");
+  }
 }

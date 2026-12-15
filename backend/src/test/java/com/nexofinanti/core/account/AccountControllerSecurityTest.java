@@ -161,6 +161,11 @@ class AccountControllerSecurityTest {
         Map.of("client_id", TestJwtFactory.ALLOWED_CLIENT_ID, "azp", "another-application"));
     assertUnauthorizedClientClaims(Map.of("client_id", " "));
     assertUnauthorizedClientClaims(Map.of("azp", " "));
+    assertUnauthorizedClientClaims(Map.<String, Object>of("client_id", 123));
+    assertUnauthorizedClientClaims(
+        Map.<String, Object>of("azp", List.of(TestJwtFactory.ALLOWED_CLIENT_ID)));
+    assertUnauthorizedClientClaims(
+        Map.<String, Object>of("client_id", TestJwtFactory.ALLOWED_CLIENT_ID, "azp", Boolean.TRUE));
   }
 
   private void assertAuthorizedClientClaims(Map<String, Object> clientClaims) throws Exception {
