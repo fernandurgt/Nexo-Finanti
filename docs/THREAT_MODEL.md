@@ -39,6 +39,7 @@
 | Stolen bearer access token | Attacker acts as the token subject until expiry or provider revocation takes effect | TLS, short provider-controlled token lifetime and safe handling are required; this API has no token/session revocation inventory or refresh-token lifecycle |
 | Issuer or subject identity collision/mapping drift | Cross-provider users could be conflated or an account could become inaccessible | Derive owner from exact case-sensitive `(iss, sub)` using length-prefixed UTF-8 SHA-256; one configured issuer only; explicit identity-link model required before multi-provider linking or migration |
 | Another application sharing the OIDC project audience calls the API | A valid token for the same project could be mistaken for an authorized API client | Require `OIDC_ALLOWED_CLIENT_ID`; after signature and existing claim validation, require `client_id` and/or `azp` to exactly match; if both are present both must match. `aud` alone is not a client allowlist. |
+| Compromised application database credentials or SQL injection | Unauthorized DDL, audit/ledger mutation, or cross-owner data access | Separate the runtime login from the Flyway schema owner; grant only reviewed table/column operations; revoke runtime DDL, DELETE, TRUNCATE, and trigger-function EXECUTE. Tenant row isolation remains application-enforced until a separately reviewed RLS design exists. |
 
 ## 4. Security requirements
 
@@ -46,6 +47,8 @@
 - The current API resource server trusts one configured HTTPS OIDC issuer. Spring Security discovers signing keys through issuer metadata/JWKS and validates signature, exact issuer, API audience, `exp`, `nbf`, and non-blank issuer/subject; no email, username, display name, or client identity header grants ownership.
 - The API additionally requires the signed JWT `client_id` and/or `azp` to match one configured allowed client ID. Both are checked when present. This restricts callers when multiple applications share a project audience; client identity from request headers, query, or body is never used.
 - The `(iss, sub)` SHA-256 actor mapping is deterministic and case-sensitive. It is scoped to the trusted issuer, not a user-account linking strategy. A separately reviewed identity-link model is needed for additional issuers or account migration.
+- The Phase 2H target separates the Java API's `nexofinanti_app` runtime login from Flyway's `nexofinanti_migrator` schema owner. The intended runtime grants are SELECT/INSERT on required business tables, INSERT on audit events, and column-scoped UPDATE on idempotency response fields. The runtime role must have no schema CREATE, DDL, DELETE, TRUNCATE, sequence, Flyway-history, or direct trigger-function EXECUTE privileges; verification remains pending until the migration and integration tests pass.
+- The runtime database grants are table-level, not row-level. Owner isolation remains enforced by application queries; a compromised runtime process or SQL injection could still read or write rows belonging to other owners. PostgreSQL row-level security is not implemented in this phase.
 - Bearer-token validation does not provide interactive login, provider provisioning, account recovery, refresh-token storage, or session/device revocation. Token theft remains an exposure until token expiry or issuer-side action.
 - CSRF remains disabled only while this API uses stateless Bearer tokens and does not authenticate browser requests with cookies.
 - Authorize every resource access against the authenticated user; do not rely on obscurity of identifiers.
@@ -68,5 +71,7 @@
 - Restore exercise and incident-response walkthrough before production.
 
 ## 6. Residual risks and limitations
+
+The planned local runtime/migration role split is intended to reduce the impact of a stolen application database credential but does not provide row-level tenant isolation. Once applied, the migration role will own schema objects and can change triggers or grants; the PostgreSQL bootstrap superuser can also bypass these protections. Production still requires separate migration-job credential delivery, restricted DBA access, backup/restore controls, and operational review. The planned local auto-Flyway startup loads migration credentials into the backend process for convenience; production migration-job wiring is not implemented.
 
 This document is not a penetration test, certification, or proof of resistance to compromise. Threat likelihood and impact must be revisited after implementation, provider selection, data-flow review, and deployment design. No control should be marked complete until implementation and evidence exist.

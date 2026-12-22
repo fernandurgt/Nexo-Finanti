@@ -50,13 +50,16 @@ class FinancialCoreIntegrationTest {
       new PostgreSQLContainer<>("postgres:17-alpine")
           .withDatabaseName("nexofinanti")
           .withUsername("nexofinanti_test")
-          .withPassword("test-only-password");
+          .withPassword("test-only-password")
+          .withInitScript("db/runtime-role-bootstrap.sql");
 
   @DynamicPropertySource
   static void databaseProperties(DynamicPropertyRegistry properties) {
     properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
     properties.add("spring.datasource.username", POSTGRES::getUsername);
     properties.add("spring.datasource.password", POSTGRES::getPassword);
+    properties.add("spring.flyway.user", () -> "nexofinanti_migrator");
+    properties.add("spring.flyway.password", () -> "test-migration-password");
   }
 
   @Autowired AccountService accounts;
@@ -73,7 +76,7 @@ class FinancialCoreIntegrationTest {
         jdbc.queryForObject(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
             Integer.class);
-    assertThat(version).isEqualTo(5);
+    assertThat(version).isEqualTo(6);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success = true",

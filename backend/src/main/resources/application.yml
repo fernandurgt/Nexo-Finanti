@@ -7,6 +7,9 @@ spring:
     password: ${DB_PASSWORD:}
   flyway:
     enabled: true
+    default-schema: public
+    user: ${DB_MIGRATION_USERNAME}
+    password: ${DB_MIGRATION_PASSWORD}
 server:
   error:
     include-message: never

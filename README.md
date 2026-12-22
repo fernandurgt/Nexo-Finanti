@@ -34,27 +34,44 @@ EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two frac
 
 ## Local PostgreSQL
 
-1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `DB_PASSWORD` to the same local-only secret.
+1. Copy `.env.example` to `.env`. Set `POSTGRES_PASSWORD` to a strong local-only bootstrap-administrator password. Do not reuse it for the application roles.
 2. Start PostgreSQL from the repository root:
 
    ```powershell
-   docker compose --env-file .env -f infra/local/compose.yaml up -d
+   docker compose --env-file .env -f infra/local/compose.yaml up -d postgres
    ```
 
-3. In PowerShell, set the backend connection values to match `.env`, then run from `backend/`. Flyway applies migrations at startup.
+3. Stop any running Spring Boot process before changing database credentials and object ownership. Keep the PostgreSQL container and its existing volume running; do not remove or recreate the volume.
+
+4. Provision the restricted roles and local secrets:
 
    ```powershell
-   $env:DB_URL = "jdbc:postgresql://localhost:5432/nexofinanti"
-   $env:DB_USERNAME = "nexofinanti_dev"
-   $env:DB_PASSWORD = "<the same local-only password used by PostgreSQL>"
-   $env:OIDC_ISSUER_URI = "<configured HTTPS issuer>"
-   $env:OIDC_AUDIENCE = "<API resource audience>"
-   $env:OIDC_ALLOWED_CLIENT_ID = "<authorized application client ID>"
-   .\mvnw.cmd spring-boot:run
+   .\infra\local\bootstrap-runtime-roles.ps1
    ```
 
-On Windows PowerShell, load the variables explicitly before starting the process; do not commit `.env`.
+   The helper keeps `.env` ignored, creates or updates the `nexofinanti_migrator` and `nexofinanti_app` roles, and generates distinct local-only passwords when needed. It transfers ownership of the existing NexoFinanti tables, Flyway history, and trigger functions to the migration role without deleting database data. The `POSTGRES_USER` account remains a local bootstrap administrator and must never be used by the API.
 
+5. Load the backend-only variables into the current PowerShell process:
+
+   ```powershell
+   .\infra\local\load-backend-env.ps1
+   ```
+
+6. Verify the backend from `backend/`, then start it:
+
+   ```powershell
+   Push-Location .\backend
+   try {
+       .\mvnw.cmd verify
+       if ($LASTEXITCODE -ne 0) { throw 'Backend verification failed; API startup skipped.' }
+       .\mvnw.cmd spring-boot:run
+   }
+   finally {
+       Pop-Location
+   }
+   ```
+
+`DB_USERNAME` / `DB_PASSWORD` are the restricted runtime credentials. `DB_MIGRATION_USERNAME` / `DB_MIGRATION_PASSWORD` are used only by Flyway. Keep them distinct. In production, provision the roles through the database deployment process and supply migration credentials only to a dedicated migration job; do not expose the migration secret to the long-running API service. The local helper is for development only.
 ## Build and tests
 
 From `backend/`:
