@@ -383,8 +383,8 @@ class TransactionReversalIntegrationTest {
       assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
       start.countDown();
 
-      int successfulRequests = (first.get(15, TimeUnit.SECONDS) ? 1 : 0)
-          + (second.get(15, TimeUnit.SECONDS) ? 1 : 0);
+      int successfulRequests =
+          (first.get(15, TimeUnit.SECONDS) ? 1 : 0) + (second.get(15, TimeUnit.SECONDS) ? 1 : 0);
       assertThat(successfulRequests).isEqualTo(1);
     } finally {
       start.countDown();
@@ -420,12 +420,7 @@ class TransactionReversalIntegrationTest {
       LocalDate occurredOn,
       String reason) {
     String escapedReason = reason.replace("\\", "\\\\").replace("\"", "\\\"");
-    String body =
-        "{\"occurredOn\":\""
-            + occurredOn
-            + "\",\"reason\":\""
-            + escapedReason
-            + "\"}";
+    String body = "{\"occurredOn\":\"" + occurredOn + "\",\"reason\":\"" + escapedReason + "\"}";
     return post(
             "/api/v1/accounts/{accountId}/transactions/{transactionId}/reversal",
             accountId,
