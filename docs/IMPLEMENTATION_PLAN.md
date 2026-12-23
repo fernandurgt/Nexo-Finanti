@@ -26,13 +26,13 @@
 ## Phase 2 — Security foundation
 
 - **Partial implementation:** the API accepts signed JWT access tokens from one deployment-configured HTTPS OIDC issuer, enforces an API-specific audience, and derives internal ownership from the exact validated issuer and subject. This is a resource-server boundary only; no provider or tenant has been selected or provisioned.
-- **Database privilege hardening:** implemented and verified with PostgreSQL 17 Testcontainers. See ADR-0009. Local bootstrap execution and production migration-job wiring remain operational follow-up items.
+- **Database privilege hardening:** implemented and verified with PostgreSQL 17 Testcontainers. See ADR-0009. The local bootstrap and V6/V7 migration were executed and verified against the developer's persistent PostgreSQL database on 2026-12-23. Production migration-job wiring remains an operational follow-up item.
 - Complete the user-facing identity architecture and integrate/configure the selected identity provider.
 - Support passkeys/WebAuthn where feasible, MFA/recovery policy, session inventory and revocation.
 - Add rate limiting, abuse controls, security events, safe notifications, secret handling, and privacy-safe logs.
 - Test account recovery, session revocation, credential abuse, and access-control boundaries.
 
-**Status:** in progress. The JWT validation and issuer/subject actor-mapping slice has automated cryptographic Bearer-token tests. The PostgreSQL runtime/migration role split is implemented and verified with PostgreSQL 17 Testcontainers. Local bootstrap execution, production migration-job wiring, RLS tenant isolation, passkeys, MFA/recovery, session lifecycle/revocation, abuse controls, provider configuration, privacy review, and external security review remain incomplete.
+**Status:** in progress. The JWT validation and issuer/subject actor-mapping slice has automated cryptographic Bearer-token tests. The PostgreSQL runtime/migration role split is implemented and verified with PostgreSQL 17 Testcontainers. The local bootstrap and V6/V7 migration were verified against the developer's persistent PostgreSQL database on 2026-12-23 (schema v7, 10 non-internal triggers, migrator ownership, and no direct runtime EXECUTE on the V7 reversal function). Production migration-job wiring, RLS tenant isolation, passkeys, MFA/recovery, session lifecycle/revocation, abuse controls, provider configuration, privacy review, and external security review remain incomplete.
 
 **Exit gate:** threat-model mitigations mapped to tests or operational controls; no unsupported anti-invasion claims. This gate is not complete.
 

@@ -49,4 +49,7 @@ Verified through PostgreSQL 17 Testcontainers on 2026-12-22 and expanded in the 
 - Spotless passed with all 65 Java files clean; SpotBugs verification passed.
 - GitHub Actions backend run #23 (`bb9a2b09946982c135ebf2fbc52607b1e6a07f5f`) passed, including the PostgreSQL integration-report guard and Gitleaks.
 
-Local PostgreSQL bootstrap execution against the developer's persistent database, production migration-job wiring, and operational secret delivery remain pending.
+- The developer's persistent PostgreSQL database was bootstrapped and migrated from V5 to V7 on 2026-12-23 as `nexofinanti_migrator`.
+- Verification confirmed all 10 non-internal triggers, ownership of `public` and all 7 application tables by `nexofinanti_migrator`, and `runtime_can_execute_reversal_function = false` for `nexofinanti_app`.
+
+Production migration-job wiring, DBA separation, and operational secret delivery remain pending.
