@@ -58,6 +58,7 @@ class FinancialCoreIntegrationTest {
     properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
     properties.add("spring.datasource.username", POSTGRES::getUsername);
     properties.add("spring.datasource.password", POSTGRES::getPassword);
+    properties.add("spring.flyway.enabled", () -> true);
     properties.add("spring.flyway.user", () -> "nexofinanti_migrator");
     properties.add("spring.flyway.password", () -> "test-migration-password");
   }

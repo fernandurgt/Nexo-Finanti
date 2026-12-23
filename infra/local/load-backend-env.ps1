@@ -11,8 +11,6 @@ $allowed = @(
     'DB_URL',
     'DB_USERNAME',
     'DB_PASSWORD',
-    'DB_MIGRATION_USERNAME',
-    'DB_MIGRATION_PASSWORD',
     'OIDC_ISSUER_URI',
     'OIDC_AUDIENCE',
     'OIDC_ALLOWED_CLIENT_ID'
@@ -31,15 +29,20 @@ foreach ($line in [System.IO.File]::ReadAllLines($envPath)) {
     }
 }
 
-foreach ($required in @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'DB_MIGRATION_USERNAME', 'DB_MIGRATION_PASSWORD')) {
+foreach ($required in @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD')) {
     if ([string]::IsNullOrWhiteSpace($values[$required])) {
         throw "Required .env value is missing: $required"
     }
 }
 
-foreach ($key in @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'DB_MIGRATION_USERNAME', 'DB_MIGRATION_PASSWORD')) {
+foreach ($key in @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD')) {
     Set-Item -Path "Env:$key" -Value $values[$key]
 }
+
+# Keep the privileged migration identity out of the long-running API process.
+Remove-Item Env:DB_MIGRATION_USERNAME -ErrorAction SilentlyContinue
+Remove-Item Env:DB_MIGRATION_PASSWORD -ErrorAction SilentlyContinue
+$env:DB_MIGRATION_ENABLED = 'false'
 $oidcLoaded = 0
 foreach ($key in @('OIDC_ISSUER_URI', 'OIDC_AUDIENCE', 'OIDC_ALLOWED_CLIENT_ID')) {
     if (-not [string]::IsNullOrWhiteSpace($values[$key]) -and $values[$key] -notmatch 'your-oidc|replace-with|example\.') {
@@ -47,7 +50,7 @@ foreach ($key in @('OIDC_ISSUER_URI', 'OIDC_AUDIENCE', 'OIDC_ALLOWED_CLIENT_ID')
         $oidcLoaded++
     }
 }
-Write-Host 'Database configuration loaded into this PowerShell process. Secret values were not printed.'
+Write-Host 'Runtime database configuration loaded. Flyway is disabled for the API process; migration credentials were not loaded. Secret values were not printed.'
 if ($oidcLoaded -ne 3) {
     Write-Warning 'One or more OIDC settings were not loaded from .env. Set valid OIDC environment variables before starting the API.'
 }

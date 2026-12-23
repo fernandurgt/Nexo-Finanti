@@ -6,10 +6,10 @@ spring:
     username: ${DB_USERNAME:}
     password: ${DB_PASSWORD:}
   flyway:
-    enabled: true
+    enabled: ${DB_MIGRATION_ENABLED:false}
     default-schema: public
-    user: ${DB_MIGRATION_USERNAME}
-    password: ${DB_MIGRATION_PASSWORD}
+    user: ${DB_MIGRATION_USERNAME:${DB_USERNAME:}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD:}}
 server:
   error:
     include-message: never

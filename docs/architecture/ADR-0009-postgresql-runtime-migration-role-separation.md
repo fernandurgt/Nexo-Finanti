@@ -34,7 +34,7 @@ The local bootstrap administrator provisions the roles and transfers only the kn
 - The runtime role has table-level `SELECT`/`INSERT` access across owners. Owner isolation remains enforced by application queries; PostgreSQL row-level security is not part of this decision.
 - The migration owner can change schema objects, grants, and triggers; the bootstrap superuser can bypass all database protections. This is not tamper-proof storage or an external audit system.
 - The local helper is development-only. Production migration-job separation, DBA controls, backup/restore validation, and operational secret delivery remain deployment work.
-- Local auto-Flyway startup uses separate credentials but still loads both into the local backend process for convenience. This must not be copied into production deployment configuration.
+- Local development runs Flyway through the one-shot `infra/local/migrate-database.ps1` helper. The backend environment loader removes migration credentials and sets `DB_MIGRATION_ENABLED=false`, so the long-running API process receives only the runtime database identity. Testcontainers integration contexts explicitly enable Flyway with test-only migration credentials. Production must use a dedicated migration job and must not expose migration credentials to the API process.
 
 ## Verification
 

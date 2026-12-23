@@ -52,13 +52,23 @@ EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two frac
 
    The helper keeps `.env` ignored, creates or updates the `nexofinanti_migrator` and `nexofinanti_app` roles, and generates distinct local-only passwords when needed. It transfers ownership of the existing NexoFinanti tables, Flyway history, and trigger functions to the migration role without deleting database data. The `POSTGRES_USER` account remains a local bootstrap administrator and must never be used by the API.
 
-5. Load the backend-only variables into the current PowerShell process:
+5. Apply pending database migrations in a separate one-shot process:
+
+   ```powershell
+   .\infra\local\migrate-database.ps1
+   ```
+
+   The script reads only the Flyway connection settings from the Git-ignored `.env`, runs Flyway as `nexofinanti_migrator`, and restores the current PowerShell environment when it exits. It does not start the API.
+
+6. Load only the runtime database settings and any configured OIDC values:
 
    ```powershell
    .\infra\local\load-backend-env.ps1
    ```
 
-6. Verify the backend from `backend/`, then start it:
+   The loader removes any inherited migration credentials and sets `DB_MIGRATION_ENABLED=false`. The long-running API therefore receives only `nexofinanti_app` database credentials.
+
+7. Verify the backend from `backend/`, then start it:
 
    ```powershell
    Push-Location .\backend
@@ -71,8 +81,7 @@ EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two frac
        Pop-Location
    }
    ```
-
-`DB_USERNAME` / `DB_PASSWORD` are the restricted runtime credentials. `DB_MIGRATION_USERNAME` / `DB_MIGRATION_PASSWORD` are used only by Flyway. Keep them distinct. In production, provision the roles through the database deployment process and supply migration credentials only to a dedicated migration job; do not expose the migration secret to the long-running API service. The local helper is for development only.
+`DB_USERNAME` / `DB_PASSWORD` are the restricted runtime credentials. `DB_MIGRATION_USERNAME` / `DB_MIGRATION_PASSWORD` are used only by the one-shot migration command and are not loaded into the backend process. Testcontainers integration tests explicitly enable Flyway with test-only migration credentials. Production must provision the roles through deployment infrastructure and supply migration credentials only to a dedicated migration job; the local scripts are for development only.
 ## Build and tests
 
 From `backend/`:

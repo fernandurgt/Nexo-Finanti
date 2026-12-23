@@ -42,6 +42,7 @@ class RuntimeDatabasePrivilegesIntegrationTest {
     properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
     properties.add("spring.datasource.username", () -> "nexofinanti_app");
     properties.add("spring.datasource.password", () -> "test-runtime-password");
+    properties.add("spring.flyway.enabled", () -> true);
     properties.add("spring.flyway.user", () -> "nexofinanti_migrator");
     properties.add("spring.flyway.password", () -> "test-migration-password");
   }
