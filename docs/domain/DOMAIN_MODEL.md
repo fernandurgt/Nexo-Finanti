@@ -1,7 +1,7 @@
 # Domain Model
 
 **Version:** 0.3 — proposed personal-finance domain  
-**Status:** Domain baseline; Phase 1 and the initial internal-transfer slice implement accounts, categories, transactions, and paired transfers
+**Status:** Domain baseline; the implemented backend slices cover accounts, categories, income/expense transactions, full reversals, and paired internal transfers
 
 ## 1. Design principles
 
@@ -27,7 +27,7 @@ Initial EUR monetary values use `BigDecimal` and PostgreSQL `NUMERIC`, normalize
 ### FinancialTransaction
 Fields: id, owner_user_id, account_id, transaction_type, amount, currency, occurred_on, description, category_id, optional reversal_of_id and transfer_id, created_at.
 
-Types: INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, REVERSAL. Amounts are positive magnitudes plus explicit type; calculation maps type to signed effect. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations on posted transactions. These triggers are not tamper-proof: a privileged database owner or superuser can alter or remove them; restricted database-owner/application-role separation remains a production requirement. Each transfer leg references its transfer aggregate. Pending/import-preview records are not authoritative financial facts.
+Types: INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT, REVERSAL. Amounts are positive magnitudes plus explicit type; calculation maps type to signed effect. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations on posted transactions. These triggers are not tamper-proof: the migration owner or bootstrap superuser can alter or remove them. Runtime/migration role separation is implemented and verified through PostgreSQL 17 Testcontainers in ADR-0009; local bootstrap execution and production migration-job separation remain operational follow-up items. Each transfer leg references its transfer aggregate. Pending/import-preview records are not authoritative financial facts.
 
 ### Transfer
 Fields: id, owner_user_id, source_account_id, destination_account_id, amount, currency, occurred_on, description, created_at. A transfer is an internal bookkeeping record of a movement the user already performed outside NexoFinanti; it never initiates or verifies payment. It posts immediately as exactly two immutable transaction legs: TRANSFER_OUT from the source and TRANSFER_IN to the destination. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations on transfer aggregates. Both legs share the transfer ID, owner, amount, EUR currency, date, and description. Source and destination are distinct accounts belonging to the same authenticated owner. Transfers are not income or expenses. Cross-currency transfers and paired transfer reversals are deferred.
@@ -45,7 +45,7 @@ Fields: id, owner_user_id, name, target_amount, currency, target_date, status, t
 Fields: id, owner_user_id, operation_scope, key, request_fingerprint, response_reference, created_at, expires_at. Uniqueness is scoped to owner and operation. Same key/same payload replays the original outcome; same key/different payload conflicts. Retention and replay window must be documented.
 
 ### AuditEvent
-Fields: id, owner_user_id, optional actor_subject, event_type, resource_type, resource_id, occurred_at, correlation_id, allowlisted metadata. Store only what is required for accountability; never log credentials, access tokens, full bank statement rows, or raw LLM prompts by default. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations. These controls are not tamper-proof storage: a privileged database owner or superuser can alter or remove the triggers. A restricted database-owner/application-role model remains a production requirement.
+Fields: id, owner_user_id, optional actor_subject, event_type, resource_type, resource_id, occurred_at, correlation_id, allowlisted metadata. Store only what is required for accountability; never log credentials, access tokens, full bank statement rows, or raw LLM prompts by default. PostgreSQL triggers reject ordinary UPDATE, DELETE, and TRUNCATE operations. These controls are not tamper-proof storage: a privileged database owner or superuser can alter or remove the triggers. Runtime and migration roles are separated and verified through PostgreSQL 17 Testcontainers in ADR-0009. Local bootstrap execution and production migration-job separation remain operational follow-up items.
 
 ### SecuritySession (logical model)
 Session/device record or identity-provider reference, user_id, provider/session reference, created/last_seen/expiry/revocation timestamps, safe device label, risk signals. If session control is delegated to an identity provider, NexoFinanti stores only supported references and state required by the UI.
@@ -81,10 +81,10 @@ For a transfer between accounts, source debit and destination credit commit atom
 ## 5. Corrections
 
 - Posted transaction facts are never silently edited or deleted.
-- The accepted initial MVP policy is full reversal only; partial adjustments remain deferred and no reversal endpoint is implemented.
-- A future reversal must reference the original, preserve the same owner/account/currency and exact amount, and create the opposite financial effect.
-- At most one full reversal is allowed per original. Reversals cannot be reversed and arbitrary correction chains are prohibited.
-- The reversal records actor, timestamp, and reason. Reversal, audit, and idempotency records commit atomically.
+- The MVP supports full reversals only; partial adjustments remain deferred. The transaction API posts a full reversal as a new immutable entry and never edits or deletes the original.
+- A reversal references the original, preserves the same owner/account/currency and exact amount, and creates the opposite financial effect. PostgreSQL V7 enforces target eligibility and amount/account/currency integrity.
+- At most one full reversal is allowed per original. The unique reversal reference is concurrency-safe; reversals cannot be reversed and arbitrary correction chains are prohibited.
+- The reversal records its effective date, authenticated actor, creation timestamp, and reason. Reversal, audit, and idempotency records commit atomically.
 - Authorization verifies ownership of the original transaction. Before writes are enabled, database enforcement and PostgreSQL concurrency tests must cover lineage, amount, uniqueness, authorization, balance reconciliation, and atomic rollback.
 
 ## 6. Authorization

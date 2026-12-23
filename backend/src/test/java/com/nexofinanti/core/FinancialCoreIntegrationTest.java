@@ -76,7 +76,7 @@ class FinancialCoreIntegrationTest {
         jdbc.queryForObject(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
             Integer.class);
-    assertThat(version).isEqualTo(6);
+    assertThat(version).isEqualTo(7);
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success = true",

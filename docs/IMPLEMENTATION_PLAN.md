@@ -38,12 +38,12 @@
 
 ## Phase 3 — Financial workflows
 
-- Add transfers with atomic paired postings.
-- Add categories, budgets, and savings goals after their semantics are settled.
-- Add correction/reversal behavior and account reconciliation tests.
-- Add statement import preview, parsing validation, duplicate candidates, explicit confirmation, and idempotent processing.
+- **Implemented:** owner-scoped categories, income/expense posting, derived balances, date-filtered paginated history, and internal bookkeeping transfers with atomic paired postings. See ADR-0007.
+- **Implemented in this increment:** full immutable transaction reversals for income/expense entries, with owner/account/currency/exact-amount validation, a required reason, idempotency, append-only audit, database-enforced one-reversal policy, and concurrent duplicate protection. PostgreSQL CI verification is pending for this commit; see ADR-0002.
+- Add budgets and savings goals after their semantics are settled.
+- Add statement import preview, parsing validation, duplicate candidates, explicit confirmation, idempotent processing, and reconciliation tests.
 
-**Exit gate:** financial invariants and import replay/duplicate tests pass against PostgreSQL.
+**Exit gate:** budget/goal and import workflows, reconciliation, and their financial invariants are implemented and verified against PostgreSQL.
 
 ## Phase 4 — Python analytics service
 

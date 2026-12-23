@@ -113,6 +113,30 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/accounts/{accountId}/transactions/{transactionId}/reversal:
+    parameters:
+      - {$ref: "#/components/parameters/AccountId"}
+      - {$ref: "#/components/parameters/TransactionId"}
+    post:
+      summary: Fully reverse an eligible posted income or expense transaction
+      description: Posts a new immutable transaction with the original amount, account, and currency. The original remains unchanged. Only an unreversed income or expense transaction can be reversed; transfer legs and reversals cannot be reversal targets.
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ReverseTransaction"}
+      responses:
+        "201":
+          description: Full reversal posted as a new transaction
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Transaction"}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/categories:
     get:
       summary: List the authenticated actor's categories
@@ -173,6 +197,11 @@ components:
   parameters:
     AccountId:
       name: accountId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    TransactionId:
+      name: transactionId
       in: path
       required: true
       schema: {type: string, format: uuid}
@@ -274,9 +303,15 @@ components:
         occurredOn: {type: string, format: date}
         description: {type: string, minLength: 1, maxLength: 500}
         categoryId: {type: string, format: uuid}
+    ReverseTransaction:
+      type: object
+      required: [occurredOn, reason]
+      properties:
+        occurredOn: {type: string, format: date, description: Effective date of the reversal entry}
+        reason: {type: string, minLength: 1, maxLength: 500}
     Transaction:
       type: object
-      required: [id, accountId, type, amount, currency, occurredOn, description, createdAt]
+      required: [id, accountId, type, amount, currency, occurredOn, description, correctionReason, createdAt]
       properties:
         id: {type: string, format: uuid}
         accountId: {type: string, format: uuid}
@@ -291,6 +326,7 @@ components:
         description: {type: string}
         categoryId: {type: [string, "null"], format: uuid}
         reversalOfId: {type: [string, "null"], format: uuid}
+        correctionReason: {type: [string, "null"], maxLength: 500}
         transferId: {type: [string, "null"], format: uuid}
         createdAt: {type: string, format: date-time}
     CreateTransfer:

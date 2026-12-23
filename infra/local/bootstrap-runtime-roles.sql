@@ -158,6 +158,9 @@ BEGIN
     IF to_regprocedure('public.reject_financial_ledger_truncate()') IS NOT NULL THEN
         EXECUTE format('ALTER FUNCTION public.reject_financial_ledger_truncate() OWNER TO %I', target_owner);
     END IF;
+    IF to_regprocedure('public.enforce_full_transaction_reversal()') IS NOT NULL THEN
+        EXECUTE format('ALTER FUNCTION public.enforce_full_transaction_reversal() OWNER TO %I', target_owner);
+    END IF;
 END;
 $$;
 
@@ -194,6 +197,12 @@ REVOKE EXECUTE ON FUNCTION public.reject_financial_transfer_mutation() FROM PUBL
 REVOKE EXECUTE ON FUNCTION public.reject_transfer_leg_reversal() FROM PUBLIC, :"runtime_role";
 REVOKE EXECUTE ON FUNCTION public.enforce_complete_financial_transfer() FROM PUBLIC, :"runtime_role";
 REVOKE EXECUTE ON FUNCTION public.reject_financial_ledger_truncate() FROM PUBLIC, :"runtime_role";
+SELECT CASE WHEN to_regprocedure('public.enforce_full_transaction_reversal()') IS NOT NULL
+    THEN 'true' ELSE 'false' END AS reversal_function_exists
+\gset
+\if :reversal_function_exists
+REVOKE EXECUTE ON FUNCTION public.enforce_full_transaction_reversal() FROM PUBLIC, :"runtime_role";
+\endif
 GRANT SELECT, INSERT ON TABLE
     public.financial_accounts,
     public.financial_categories,

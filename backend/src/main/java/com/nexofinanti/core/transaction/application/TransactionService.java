@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TransactionService {
   private static final String CREATE_SCOPE = "transaction.create";
+  private static final String REVERSE_SCOPE = "transaction.reverse";
   private final AccountRepository accounts;
   private final TransactionRepository transactions;
   private final CategoryRepository categories;
@@ -103,6 +104,70 @@ public class TransactionService {
         owner, "TRANSACTION_POSTED", "TRANSACTION", transaction.id(), transaction.createdAt());
     idempotency.complete(owner, CREATE_SCOPE, key, "TRANSACTION", transaction.id());
     return transaction;
+  }
+
+
+  @Transactional
+  public FinancialTransaction reverse(
+      ActorId owner,
+      UUID accountId,
+      UUID transactionId,
+      String key,
+      LocalDate occurredOn,
+      String reason) {
+    if (occurredOn == null || reason == null || reason.isBlank() || reason.trim().length() > 500) {
+      throw new IllegalArgumentException("A reversal requires a date and a reason of 1 to 500 characters");
+    }
+    String normalizedReason = reason.trim();
+    FinancialTransaction original =
+        transactions.findTransaction(transactionId, owner).orElseThrow(ResourceNotFoundException::new);
+    if (!original.accountId().equals(accountId)) {
+      throw new ResourceNotFoundException();
+    }
+    if (original.type() != TransactionType.INCOME && original.type() != TransactionType.EXPENSE) {
+      throw new ConflictException();
+    }
+
+    String fingerprint =
+        RequestFingerprint.of(
+            "transaction.reverse",
+            original.id().toString(),
+            occurredOn.toString(),
+            normalizedReason);
+    IdempotencyRepository.Claim claim =
+        idempotency.claim(owner, REVERSE_SCOPE, key, fingerprint);
+    if (!claim.acquired()) {
+      if (!"TRANSACTION".equals(claim.resourceType())) {
+        throw new ConflictException();
+      }
+      return transactions
+          .findTransactionByIdempotencyResponse(claim.resourceId(), owner)
+          .orElseThrow(ResourceNotFoundException::new);
+    }
+    if (transactions.hasReversal(owner, original.id())) {
+      throw new ConflictException();
+    }
+
+    var now = clock.instant();
+    FinancialTransaction reversal =
+        new FinancialTransaction(
+            UUID.randomUUID(),
+            owner,
+            original.accountId(),
+            TransactionType.REVERSAL,
+            original.amount(),
+            occurredOn,
+            original.description(),
+            null,
+            original.id(),
+            normalizedReason,
+            null,
+            now);
+    transactions.insert(reversal);
+    auditLog.record(
+        owner, "TRANSACTION_REVERSED", "TRANSACTION_REVERSAL", reversal.id(), now);
+    idempotency.complete(owner, REVERSE_SCOPE, key, "TRANSACTION", reversal.id());
+    return reversal;
   }
 
   @Transactional(readOnly = true)

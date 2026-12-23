@@ -16,6 +16,7 @@ public record TransactionResponse(
     String description,
     UUID categoryId,
     UUID reversalOfId,
+    String correctionReason,
     UUID transferId,
     Instant createdAt) {
   public static TransactionResponse from(FinancialTransaction transaction) {
@@ -29,6 +30,7 @@ public record TransactionResponse(
         transaction.description(),
         transaction.categoryId(),
         transaction.reversalOfId(),
+        transaction.correctionReason(),
         transaction.transferId(),
         transaction.createdAt());
   }

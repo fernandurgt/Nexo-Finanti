@@ -74,15 +74,16 @@ class RuntimeDatabasePrivilegesIntegrationTest {
     var category =
         categories.create(owner, UUID.randomUUID().toString(), "Food", TransactionType.EXPENSE);
 
-    transactions.record(
-        owner,
-        source.id(),
-        UUID.randomUUID().toString(),
-        TransactionType.EXPENSE,
-        new BigDecimal("10.00"),
-        LocalDate.of(2026, 12, 1),
-        "Groceries",
-        category.id());
+    var expense =
+        transactions.record(
+            owner,
+            source.id(),
+            UUID.randomUUID().toString(),
+            TransactionType.EXPENSE,
+            new BigDecimal("10.00"),
+            LocalDate.of(2026, 12, 1),
+            "Groceries",
+            category.id());
 
     var transfer =
         transfers.post(
@@ -93,8 +94,17 @@ class RuntimeDatabasePrivilegesIntegrationTest {
             new BigDecimal("25.00"),
             LocalDate.of(2026, 12, 2),
             "Savings transfer");
+    var reversal =
+        transactions.reverse(
+            owner,
+            source.id(),
+            expense.id(),
+            UUID.randomUUID().toString(),
+            LocalDate.of(2026, 12, 3),
+            "Correct mistaken expense");
 
-    assertThat(transactions.balance(owner, source.id())).isEqualByComparingTo("65.00");
+    assertThat(reversal.type()).isEqualTo(TransactionType.REVERSAL);
+    assertThat(transactions.balance(owner, source.id())).isEqualByComparingTo("75.00");
     assertThat(transactions.balance(owner, destination.id())).isEqualByComparingTo("25.00");
     assertThat(transfer.id()).isNotNull();
   }
@@ -159,7 +169,8 @@ class RuntimeDatabasePrivilegesIntegrationTest {
           "reject_financial_transfer_mutation()",
           "reject_transfer_leg_reversal()",
           "enforce_complete_financial_transfer()",
-          "reject_financial_ledger_truncate()"
+          "reject_financial_ledger_truncate()",
+          "enforce_full_transaction_reversal()"
         }) {
       assertThat(
               jdbc.queryForObject(

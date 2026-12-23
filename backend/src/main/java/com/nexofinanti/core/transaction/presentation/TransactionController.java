@@ -50,6 +50,27 @@ public class TransactionController {
         .body(TransactionResponse.from(transaction));
   }
 
+
+  @PostMapping("/{transactionId}/reversal")
+  public ResponseEntity<TransactionResponse> reverse(
+      @PathVariable UUID accountId,
+      @PathVariable UUID transactionId,
+      @RequestHeader("Idempotency-Key") String key,
+      @Valid @RequestBody ReverseTransactionRequest request) {
+    key = IdempotencyKey.requireValid(key);
+    var reversal =
+        transactions.reverse(
+            currentActor.requireActor(),
+            accountId,
+            transactionId,
+            key,
+            request.occurredOn(),
+            request.reason());
+    return ResponseEntity.created(
+            URI.create("/api/v1/accounts/" + accountId + "/transactions/" + reversal.id()))
+        .body(TransactionResponse.from(reversal));
+  }
+
   @GetMapping
   public TransactionPageResponse history(
       @PathVariable UUID accountId,

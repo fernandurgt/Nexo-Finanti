@@ -12,6 +12,7 @@ NexoFinanti helps individuals understand cash flow, plan financial goals, model 
 - PostgreSQL schema managed by Flyway.
 - Owner-scoped account and category APIs.
 - Income/expense posting with immutable transaction rows, user-owned category references, idempotency, and audit records.
+- Full reversals of income/expense transactions as new linked immutable entries with a required reason, idempotency, and audit records.
 - Atomic internal bookkeeping transfers between same-owner EUR accounts, represented by paired immutable transaction legs. Transfers record movements already performed outside NexoFinanti and do not initiate payments.
 - PostgreSQL triggers reject ordinary UPDATE and DELETE operations on posted transactions and transfers, and reject TRUNCATE on both financial ledger tables.
 - PostgreSQL rejects ordinary UPDATE, DELETE, and TRUNCATE operations on audit events through Flyway-installed triggers.
@@ -22,7 +23,7 @@ The API is a stateless Spring Security OAuth2 Resource Server. Every route requi
 
 For local development, set `OIDC_ISSUER_URI` to an HTTPS issuer that supports OIDC discovery/JWKS, `OIDC_AUDIENCE` to the API's configured resource audience, and `OIDC_ALLOWED_CLIENT_ID` to the one authorized application client ID before starting the backend. `.env.example` contains placeholders only. Do not put access tokens or provider secrets in this repository.
 
-Audit-event and financial-ledger triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations on their protected tables, but they do not make the records tamper-proof: a privileged database owner or superuser can alter or remove the triggers. A separate restricted database-owner/application-role model remains a production hardening requirement.
+Audit-event and financial-ledger triggers block ordinary SQL UPDATE, DELETE, and TRUNCATE operations on their protected tables, but they do not make the records tamper-proof: the migration owner or bootstrap superuser can alter or remove the triggers. Separate `nexofinanti_app` runtime and `nexofinanti_migrator` Flyway roles are implemented and verified through PostgreSQL 17 Testcontainers. Local bootstrap execution and production migration-job/DBA separation remain operational work.
 
 EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two fractional digits. REST money values are decimal strings, normalized to two digits without rounding; values with non-zero precision beyond two digits and numeric JSON tokens are rejected. The final supported account-type set still requires a product decision; credit-card liability semantics are not implemented. Do not use this state for production financial data.
 
@@ -88,7 +89,7 @@ See [OpenAPI](docs/api/openapi.yaml). All routes require an authenticated actor 
 
 ## Not implemented in this phase
 
-Statement import, budgets, savings goals, correction endpoints, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment. Cross-currency transfers and transfer reversals are deferred. The schema and balance projection preserve support for the accepted full-reversal policy, but no reversal endpoint is exposed.
+Statement import, budgets, savings goals, partial transaction adjustments, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment. Cross-currency transfers and transfer reversals are deferred. The schema and balance projection preserve support for the accepted full-reversal policy, but no reversal endpoint is exposed.
 
 ## Product and architecture documentation
 
