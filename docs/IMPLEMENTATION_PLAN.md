@@ -39,7 +39,7 @@
 ## Phase 3 — Financial workflows
 
 - **Implemented:** owner-scoped categories, income/expense posting, derived balances, date-filtered paginated history, and internal bookkeeping transfers with atomic paired postings. See ADR-0007.
-- **Implemented in this increment:** full immutable transaction reversals for income/expense entries, with owner/account/currency/exact-amount validation, a required reason, idempotency, append-only audit, database-enforced one-reversal policy, and concurrent duplicate protection. PostgreSQL CI verification is pending for this commit; see ADR-0002.
+- **Implemented and CI-verified:** full immutable transaction reversals for income/expense entries, with owner/account/currency/exact-amount validation, a required reason, idempotency, append-only audit, database-enforced one-reversal policy, and concurrent duplicate protection. GitHub Actions backend run #23 (`bb9a2b09946982c135ebf2fbc52607b1e6a07f5f`, 2026-12-23) passed: 55 tests, zero failures, zero errors, zero skips; PostgreSQL 17 migrations V1–V7, the PostgreSQL integration-report gate, Spotless, SpotBugs, and Gitleaks all passed. See ADR-0002 and ADR-0009.
 - Add budgets and savings goals after their semantics are settled.
 - Add statement import preview, parsing validation, duplicate candidates, explicit confirmation, idempotent processing, and reconciliation tests.
 

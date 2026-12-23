@@ -89,7 +89,7 @@ See [OpenAPI](docs/api/openapi.yaml). All routes require an authenticated actor 
 
 ## Not implemented in this phase
 
-Statement import, budgets, savings goals, partial transaction adjustments, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment. Cross-currency transfers and transfer reversals are deferred. The schema and balance projection preserve support for the accepted full-reversal policy, but no reversal endpoint is exposed.
+Statement import, budgets, savings goals, partial transaction adjustments, cross-currency transfers, paired transfer reversals, Python analytics, forecasts, AI, React UI, passkey enrollment/recovery, and deployment.
 
 ## Product and architecture documentation
 

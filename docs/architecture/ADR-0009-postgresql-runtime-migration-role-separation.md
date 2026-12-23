@@ -30,7 +30,7 @@ The local bootstrap administrator provisions the roles and transfers only the kn
 ## Consequences
 
 - A stolen runtime database password or compromised JDBC process cannot perform DDL, directly mutate/delete/truncate ledger or audit rows, or directly invoke the trigger functions.
-- Transfer-completeness triggers query financial transfer and transaction rows. The runtime role therefore retains `SELECT` on those two tables; a Testcontainers workflow must prove deferred triggers still work without direct function `EXECUTE`.
+- Transfer-completeness triggers query financial transfer and transaction rows. The runtime role therefore retains `SELECT` on those two tables; the PostgreSQL 17 Testcontainers suite verifies deferred triggers still work without direct function `EXECUTE`.
 - The runtime role has table-level `SELECT`/`INSERT` access across owners. Owner isolation remains enforced by application queries; PostgreSQL row-level security is not part of this decision.
 - The migration owner can change schema objects, grants, and triggers; the bootstrap superuser can bypass all database protections. This is not tamper-proof storage or an external audit system.
 - The local helper is development-only. Production migration-job separation, DBA controls, backup/restore validation, and operational secret delivery remain deployment work.
@@ -38,17 +38,15 @@ The local bootstrap administrator provisions the roles and transfers only the kn
 
 ## Verification
 
-Verified through PostgreSQL 17 Testcontainers on 2026-12-22.
-Full Maven Wrapper verification completed successfully on 2026-12-23.
+Verified through PostgreSQL 17 Testcontainers on 2026-12-22 and expanded in the full-reversal increment on 2026-12-23.
 
-- Flyway successfully applied migrations V1 through V6 as nexofinanti_migrator.
-- Runtime JDBC workflows completed as nexofinanti_app.
+- Flyway successfully applied migrations V1 through V7 as `nexofinanti_migrator`.
+- Runtime JDBC workflows completed as `nexofinanti_app`, including the restricted reversal workflow and trigger enforcement without direct function `EXECUTE`.
 - Deferred financial transfer triggers executed successfully.
 - Runtime object, column, schema, and database privileges were verified.
 - Runtime UPDATE, DELETE, TRUNCATE, and DDL attempts were denied.
-- Full test suite: 51 tests, zero failures, zero errors.
-- SpotBugs reported zero findings.
-- Maven Wrapper verification completed with BUILD SUCCESS.
+- Full test suite: 55 tests, zero failures, zero errors, zero skips.
+- Spotless passed with all 65 Java files clean; SpotBugs verification passed.
+- GitHub Actions backend run #23 (`bb9a2b09946982c135ebf2fbc52607b1e6a07f5f`) passed, including the PostgreSQL integration-report guard and Gitleaks.
 
-Local PostgreSQL bootstrap execution, production migration-job wiring,
-and operational secret delivery remain pending.
+Local PostgreSQL bootstrap execution against the developer's persistent database, production migration-job wiring, and operational secret delivery remain pending.

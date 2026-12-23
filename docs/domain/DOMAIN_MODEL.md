@@ -85,7 +85,7 @@ For a transfer between accounts, source debit and destination credit commit atom
 - A reversal references the original, preserves the same owner/account/currency and exact amount, and creates the opposite financial effect. PostgreSQL V7 enforces target eligibility and amount/account/currency integrity.
 - At most one full reversal is allowed per original. The unique reversal reference is concurrency-safe; reversals cannot be reversed and arbitrary correction chains are prohibited.
 - The reversal records its effective date, authenticated actor, creation timestamp, and reason. Reversal, audit, and idempotency records commit atomically.
-- Authorization verifies ownership of the original transaction. Before writes are enabled, database enforcement and PostgreSQL concurrency tests must cover lineage, amount, uniqueness, authorization, balance reconciliation, and atomic rollback.
+- Authorization verifies ownership of the original transaction. The V7 trigger and PostgreSQL 17 integration tests cover reversal-target eligibility, same-owner/account/currency/exact-amount constraints, concurrent duplicate prevention, idempotent replay, audit recording, and derived-balance restoration.
 
 ## 6. Authorization
 
