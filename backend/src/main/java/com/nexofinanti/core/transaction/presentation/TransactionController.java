@@ -50,7 +50,6 @@ public class TransactionController {
         .body(TransactionResponse.from(transaction));
   }
 
-
   @PostMapping("/{transactionId}/reversal")
   public ResponseEntity<TransactionResponse> reverse(
       @PathVariable UUID accountId,

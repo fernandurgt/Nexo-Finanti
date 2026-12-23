@@ -106,7 +106,6 @@ public class TransactionService {
     return transaction;
   }
 
-
   @Transactional
   public FinancialTransaction reverse(
       ActorId owner,
@@ -116,11 +115,14 @@ public class TransactionService {
       LocalDate occurredOn,
       String reason) {
     if (occurredOn == null || reason == null || reason.isBlank() || reason.trim().length() > 500) {
-      throw new IllegalArgumentException("A reversal requires a date and a reason of 1 to 500 characters");
+      throw new IllegalArgumentException(
+          "A reversal requires a date and a reason of 1 to 500 characters");
     }
     String normalizedReason = reason.trim();
     FinancialTransaction original =
-        transactions.findTransaction(transactionId, owner).orElseThrow(ResourceNotFoundException::new);
+        transactions
+            .findTransaction(transactionId, owner)
+            .orElseThrow(ResourceNotFoundException::new);
     if (!original.accountId().equals(accountId)) {
       throw new ResourceNotFoundException();
     }
@@ -134,8 +136,7 @@ public class TransactionService {
             original.id().toString(),
             occurredOn.toString(),
             normalizedReason);
-    IdempotencyRepository.Claim claim =
-        idempotency.claim(owner, REVERSE_SCOPE, key, fingerprint);
+    IdempotencyRepository.Claim claim = idempotency.claim(owner, REVERSE_SCOPE, key, fingerprint);
     if (!claim.acquired()) {
       if (!"TRANSACTION".equals(claim.resourceType())) {
         throw new ConflictException();
@@ -164,8 +165,7 @@ public class TransactionService {
             null,
             now);
     transactions.insert(reversal);
-    auditLog.record(
-        owner, "TRANSACTION_REVERSED", "TRANSACTION_REVERSAL", reversal.id(), now);
+    auditLog.record(owner, "TRANSACTION_REVERSED", "TRANSACTION_REVERSAL", reversal.id(), now);
     idempotency.complete(owner, REVERSE_SCOPE, key, "TRANSACTION", reversal.id());
     return reversal;
   }
