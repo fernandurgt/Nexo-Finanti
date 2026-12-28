@@ -82,6 +82,7 @@ EUR amounts use Java `BigDecimal` and PostgreSQL `NUMERIC` with exactly two frac
    }
    ```
 `DB_USERNAME` / `DB_PASSWORD` are the restricted runtime credentials. `DB_MIGRATION_USERNAME` / `DB_MIGRATION_PASSWORD` are used only by the one-shot migration command and are not loaded into the backend process. Testcontainers integration tests explicitly enable Flyway with test-only migration credentials. Production must provision the roles through deployment infrastructure and supply migration credentials only to a dedicated migration job; the local scripts are for development only.
+
 ## Build and tests
 
 From `backend/`:
@@ -106,4 +107,5 @@ Statement import, budgets, savings goals, partial transaction adjustments, cross
 - [Domain model](docs/domain/DOMAIN_MODEL.md)
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 - [Threat model](docs/THREAT_MODEL.md)
+- [Local development troubleshooting](docs/LOCAL_DEVELOPMENT_TROUBLESHOOTING.md)
 - [Architecture decisions](docs/architecture/)
