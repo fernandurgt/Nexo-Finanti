@@ -25,21 +25,25 @@
 
 ## Phase 2 — Security foundation
 
-- Integrate the selected identity provider or a security-reviewed identity implementation.
+- **Partial implementation:** the API accepts signed JWT access tokens from one deployment-configured HTTPS OIDC issuer, enforces an API-specific audience, and derives internal ownership from the exact validated issuer and subject. This is a resource-server boundary only; no provider or tenant has been selected or provisioned.
+- **Database privilege hardening:** implemented and verified with PostgreSQL 17 Testcontainers. See ADR-0009. The local bootstrap and V6/V7 migration were executed and verified against the developer's persistent PostgreSQL database on 2026-12-23. Production migration-job wiring remains an operational follow-up item.
+- Complete the user-facing identity architecture and integrate/configure the selected identity provider.
 - Support passkeys/WebAuthn where feasible, MFA/recovery policy, session inventory and revocation.
 - Add rate limiting, abuse controls, security events, safe notifications, secret handling, and privacy-safe logs.
 - Test account recovery, session revocation, credential abuse, and access-control boundaries.
 
-**Exit gate:** threat-model mitigations mapped to tests or operational controls; no unsupported anti-invasion claims.
+**Status:** in progress. The JWT validation and issuer/subject actor-mapping slice has automated cryptographic Bearer-token tests. The PostgreSQL runtime/migration role split is implemented and verified with PostgreSQL 17 Testcontainers. The local bootstrap and V6/V7 migration were verified against the developer's persistent PostgreSQL database on 2026-12-23 (schema v7, 10 non-internal triggers, migrator ownership, and no direct runtime EXECUTE on the V7 reversal function). Local Flyway execution is now separated from API startup; the backend receives only runtime credentials and disables automatic migration. Production migration-job wiring, RLS tenant isolation, passkeys, MFA/recovery, session lifecycle/revocation, abuse controls, provider configuration, privacy review, and external security review remain incomplete.
+
+**Exit gate:** threat-model mitigations mapped to tests or operational controls; no unsupported anti-invasion claims. This gate is not complete.
 
 ## Phase 3 — Financial workflows
 
-- Add transfers with atomic paired postings.
-- Add categories, budgets, and savings goals after their semantics are settled.
-- Add correction/reversal behavior and account reconciliation tests.
-- Add statement import preview, parsing validation, duplicate candidates, explicit confirmation, and idempotent processing.
+- **Implemented:** owner-scoped categories, income/expense posting, derived balances, date-filtered paginated history, and internal bookkeeping transfers with atomic paired postings. See ADR-0007.
+- **Implemented and CI-verified:** full immutable transaction reversals for income/expense entries, with owner/account/currency/exact-amount validation, a required reason, idempotency, append-only audit, database-enforced one-reversal policy, and concurrent duplicate protection. GitHub Actions backend run #23 (`bb9a2b09946982c135ebf2fbc52607b1e6a07f5f`, 2026-12-23) passed: 55 tests, zero failures, zero errors, zero skips; PostgreSQL 17 migrations V1–V7, the PostgreSQL integration-report gate, Spotless, SpotBugs, and Gitleaks all passed. See ADR-0002 and ADR-0009.
+- Add budgets and savings goals after their semantics are settled.
+- Add statement import preview, parsing validation, duplicate candidates, explicit confirmation, idempotent processing, and reconciliation tests.
 
-**Exit gate:** financial invariants and import replay/duplicate tests pass against PostgreSQL.
+**Exit gate:** budget/goal and import workflows, reconciliation, and their financial invariants are implemented and verified against PostgreSQL.
 
 ## Phase 4 — Python analytics service
 
